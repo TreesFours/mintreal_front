@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -568,7 +569,16 @@ fun ChatScreen(
                         }
                     }
                     item { Spacer(modifier = Modifier.height(8.dp)) }
-                    items(messages, key = { it.id ?: it.hashCode() }) { msg ->
+                    // Social-chat messages are local-only, never persisted to
+                    // Room (see ChatViewModel's social send/reply/discard
+                    // branches) — their `id` is always null, so two messages
+                    // with identical role/content/type (e.g. two "ok"s, or a
+                    // repeated system string like "Action Discarded.") used
+                    // to collide on hashCode() as the LazyColumn key, and
+                    // Compose silently dropped one. Falling back to list
+                    // position instead of content hash guarantees a unique
+                    // key regardless of what two messages happen to say.
+                    itemsIndexed(messages, key = { index, item -> item.id ?: "social_local_$index" }) { _, msg ->
                         ChatBubble(
                             message = msg,
                             viewModel = viewModel,

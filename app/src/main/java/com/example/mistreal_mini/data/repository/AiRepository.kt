@@ -125,24 +125,37 @@ class AiRepository @Inject constructor(
         }
     }
 
+    // Reads authRepository.userState reactively, same as getAllMessages()/
+    // getTrendMessages()/getUniqueTrends() above — this used to read
+    // currentUserId once at Pager-construction time instead, so if Firebase's
+    // session resolved even slightly after the first collection (cold start,
+    // token refresh, re-login), the Pager stayed permanently scoped to the
+    // stale uid ("guest") while saveMessage/saveEntity always write under
+    // the live uid read fresh per call. Every message saved after that point
+    // became invisible to this list — both sent and received — until
+    // something else (a trend switch) happened to recompose the Pager.
     @OptIn(ExperimentalCoroutinesApi::class)
     fun getPagedMessagesFlow(): Flow<PagingData<ChatMessage>> {
-        val userId = currentUserId
-        return Pager(
-            config = PagingConfig(pageSize = 20, enablePlaceholders = false),
-            pagingSourceFactory = { chatDao.getPagedMessages(userId) }
-        ).flow.map { pagingData ->
+        return authRepository.userState.flatMapLatest { user ->
+            val uid = user?.uid ?: "guest"
+            Pager(
+                config = PagingConfig(pageSize = 20, enablePlaceholders = false),
+                pagingSourceFactory = { chatDao.getPagedMessages(uid) }
+            ).flow
+        }.map { pagingData ->
             pagingData.map { it.toChatMessage() }
         }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun getPagedTrendMessagesFlow(trendTitle: String): Flow<PagingData<ChatMessage>> {
-        val userId = currentUserId
-        return Pager(
-            config = PagingConfig(pageSize = 20, enablePlaceholders = false),
-            pagingSourceFactory = { chatDao.getPagedTrendMessages(userId, trendTitle) }
-        ).flow.map { pagingData ->
+        return authRepository.userState.flatMapLatest { user ->
+            val uid = user?.uid ?: "guest"
+            Pager(
+                config = PagingConfig(pageSize = 20, enablePlaceholders = false),
+                pagingSourceFactory = { chatDao.getPagedTrendMessages(uid, trendTitle) }
+            ).flow
+        }.map { pagingData ->
             pagingData.map { it.toChatMessage() }
         }
     }
