@@ -1,16 +1,17 @@
 package com.example.mistreal_mini.ui.dashboard.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -22,9 +23,15 @@ import com.example.mistreal_mini.ui.util.CameraStreamPlayer
 import kotlinx.coroutines.launch
 
 /**
- * Live-cam discovery feed — a plain vertical scroll of approved camera
- * cards, not a swipe-pager (no generic vertical-pager abstraction exists
- * anywhere in this codebase yet; building one is its own scoped effort).
+ * Live-cam discovery feed — a Reels-style full-screen vertical swipe
+ * (one camera at a time, swipe up/down for the next/previous), replacing
+ * the earlier plain scrollable list. [CameraStreamPlayer] is only ever
+ * composed for the page the pager has actually settled on
+ * ([VerticalPager]'s own beyond-bounds composition can still pre-compose a
+ * neighbor for smooth scrolling, but gating the player itself on
+ * `page == pagerState.currentPage` means that neighbor never starts its
+ * WebView/ExoPlayer instance) — so at most one YouTube WebView or ExoPlayer
+ * is ever alive at a time, not one per visible row like the old list.
  * Only YouTube and HLS streams are ever shown here — the only two formats
  * confirmed playable in this app (see CameraStreamPlayer.kt).
  */
@@ -46,40 +53,38 @@ fun CamerasTabView(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Live Cameras", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Button(onClick = { showSubmitDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Submit a Camera")
-                }
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        if (isLoading && cameras.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
             }
-            Text(
-                "Submitted cameras are reviewed before they appear here.",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.Gray,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-            )
+        } else if (cameras.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No live cameras yet — be the first to submit one.", color = Color.Gray)
+            }
+        } else {
+            val pagerState = rememberPagerState(pageCount = { cameras.size })
+            VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                CameraPage(
+                    camera = cameras[page],
+                    isActive = page == pagerState.currentPage,
+                    position = page + 1,
+                    total = cameras.size
+                )
+            }
+        }
 
-            if (isLoading && cameras.isEmpty()) {
-                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            } else if (cameras.isEmpty()) {
-                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("No live cameras yet — be the first to submit one.", color = Color.Gray)
-                }
-            } else {
-                LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
-                    items(cameras, key = { it.id }) { camera -> CameraCard(camera) }
-                }
-            }
+        // The dialog hosting this screen already renders its own back
+        // button + "WORLD CAMS" title above this Box, so only the one
+        // action unique to this screen — submitting a new camera — floats
+        // here, not a second redundant title row.
+        Button(
+            onClick = { showSubmitDialog = true },
+            modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Submit")
         }
     }
 
@@ -100,17 +105,43 @@ fun CamerasTabView(
 }
 
 @Composable
-private fun CameraCard(camera: CameraProfileDto) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        CameraStreamPlayer(
-            streamUrl = camera.streamUrl,
-            streamType = camera.streamType,
-            modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp))
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(camera.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
-        if (!camera.location.isNullOrBlank()) {
-            Text(camera.location, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+private fun CameraPage(camera: CameraProfileDto, isActive: Boolean, position: Int, total: Int) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (isActive) {
+            CameraStreamPlayer(
+                streamUrl = camera.streamUrl,
+                streamType = camera.streamType,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            // Not yet the settled page — no player instance started here at all.
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomStart)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
+                .padding(20.dp)
+                .navigationBarsPadding()
+        ) {
+            Column {
+                Text(
+                    "$position / $total",
+                    color = Color.White.copy(alpha = 0.7f),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(camera.title, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                if (!camera.location.isNullOrBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Place, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(camera.location, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
         }
     }
 }

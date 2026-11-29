@@ -3,6 +3,7 @@ package com.example.mistreal_mini.ui.dashboard.components
 import android.annotation.SuppressLint
 import android.webkit.WebView
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -25,7 +26,7 @@ import com.example.mistreal_mini.data.api.Article
  * loop this card has no business pulling in for one static pin.
  */
 @Composable
-fun DisasterAlertCard(article: Article) {
+fun DisasterAlertCard(article: Article, onOpenBrowser: (String) -> Unit = {}) {
     val meta = article.metadata
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -52,6 +53,22 @@ fun DisasterAlertCard(article: Article) {
                 if (article.description != null) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(article.description, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                }
+                // Earthquake-only field (GDACS hazards never carry depth) — shown
+                // only when the API actually returned it, not a fixed slot.
+                meta?.depthKm?.let {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Depth: ${it}km", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                }
+                if (article.url.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "View official source →",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { onOpenBrowser(article.url) }
+                    )
                 }
             }
         }

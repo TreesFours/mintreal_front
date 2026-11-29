@@ -1154,7 +1154,9 @@ data class DisasterMetadata(
     val longitude: Double? = null,
     val severity: String? = null,
     val disasterType: String? = null,
-    val magnitude: Double? = null
+    val magnitude: Double? = null,
+    // Earthquakes only — GDACS hazards never carry this (see disasterService.ts).
+    val depthKm: Double? = null
 )
 
 // Flat, matching the backend's socialActionSchema exactly — this used to

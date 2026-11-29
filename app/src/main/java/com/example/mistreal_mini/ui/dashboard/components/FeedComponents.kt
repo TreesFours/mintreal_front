@@ -254,7 +254,7 @@ fun IntelligenceFeedView(
             if (article.type == "sos_alert") {
                 SosAlertCard(article = article)
             } else if (article.type == "disaster_alert") {
-                DisasterAlertCard(article = article)
+                DisasterAlertCard(article = article, onOpenBrowser = onOpenBrowser)
             } else {
                 NewsItem(
                     article = article,
