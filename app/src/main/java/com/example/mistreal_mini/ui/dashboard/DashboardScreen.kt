@@ -145,9 +145,17 @@ fun DashboardScreen(
     var hasAppliedStartTab by remember { mutableStateOf(false) }
     LaunchedEffect(startTab, socialIndex, dispatchIndex) {
         if (!hasAppliedStartTab && startTab != null) {
+            // "reels" now means the public live-cam/world-cam Reels pager
+            // (CamerasTabView), not the Social feed — the bottom bar's
+            // REELS icon was pointing at the wrong destination. "social"
+            // stays its own separate value for whatever still wants the
+            // actual Social tab directly.
+            if (startTab == "cameras" || startTab == "reels") {
+                showLiveCamerasDialog = true
+            }
             selectedTab = when (startTab) {
                 "map" -> 1
-                "reels", "social" -> socialIndex
+                "social" -> socialIndex
                 "dispatch" -> dispatchIndex
                 else -> selectedTab
             }
@@ -187,21 +195,17 @@ fun DashboardScreen(
             // read as confusing/out of place there. It's now the other 4
             // destination screens' own job to carry this row (GamesListScreen,
             // MarketScreen, WatchHostScreen, ChatScreen) — Dashboard still
-            // shows it on its own other internal tabs (Map/Reels/Dispatch).
+            // shows it on its own other internal tabs (Map/Dispatch). REELS
+            // opens the Cameras world-cam dialog now, not a Dashboard tab,
+            // so it has no `selectedTab` index of its own to highlight.
             if (selectedTab != 0) {
                 com.example.mistreal_mini.ui.chat.components.InstagramStyleBottomBar(
-                    // Was: `else 4`, which always lit up "Chats" while viewing any
-                    // other internal Dashboard tab (Intel/Map/etc.) even though the
-                    // user never navigated to Chats at all — only tab 2 (Reels) has
-                    // a real correspondence to a bottom-bar item here; -1 matches
-                    // none of the bar's own `selectedTab == N` checks, so nothing
-                    // gets falsely highlighted otherwise.
-                    selectedTab = if (selectedTab == 2) 2 else -1,
+                    selectedTab = if (showLiveCamerasDialog) 2 else -1,
                     onTabSelected = { tab ->
                         when (tab) {
                             0 -> onOpenGames()
                             1 -> onOpenMarket()
-                            2 -> selectedTab = 2
+                            2 -> showLiveCamerasDialog = true
                             3 -> onOpenWatchHub()
                             4 -> onOpenChat()
                         }
