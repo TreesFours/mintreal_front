@@ -27,8 +27,11 @@ fun InstagramStyleBottomBar(
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // enableEdgeToEdge() is on app-wide (MainActivity.kt) — without this,
+    // the system navigation bar (gesture pill or 3-button bar) draws right
+    // on top of this row's bottom edge on every screen that hosts it.
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().navigationBarsPadding(),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
         tonalElevation = 12.dp,
         shadowElevation = 8.dp

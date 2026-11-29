@@ -1035,21 +1035,20 @@ private fun getMapHtml(): String = """
             // level, the same smooth-zoom feel Google Maps has.
             var map = L.map('map', { zoomControl: false, attributionControl: false, zoomSnap: 0.5, zoomDelta: 0.5, minZoom: 2, maxZoom: 19 }).setView([0,0], 2);
             L.control.zoom({ position: 'topright' }).addTo(map);
-            var baseLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                maxZoom: 19,
-                subdomains: ['a','b','c']
-            }).addTo(map);
-            var fallbackLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            // Was hitting tile.openstreetmap.org directly as the primary
+            // layer — OSM's own Tile Usage Policy requires a real
+            // identifying User-Agent and tight caching for exactly this
+            // kind of mass-market mobile-app traffic, neither of which a
+            // generic WebView Leaflet instance provides, so OSM's abuse
+            // detection blocks it with a 418 ("access blocked"). CartoDB's
+            // Voyager tiles (still OSM-data-attributed, just served through
+            // a provider whose terms actually allow this usage) are now the
+            // primary layer instead of a reactive fallback — no more direct
+            // policy-violating request happens at all.
+            var baseLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
                 subdomains: 'abcd',
                 maxZoom: 20
-            });
-            baseLayer.on('tileerror', function(e) {
-                if (!map.hasLayer(fallbackLayer) && !map.hasLayer(satLayer)) {
-                    console.warn('OSM tile load error, falling back to CartoDB Voyager');
-                    map.removeLayer(baseLayer);
-                    fallbackLayer.addTo(map);
-                }
-            });
+            }).addTo(map);
             var satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
                 attribution: 'Tiles &copy; Esri',
                 // Esri's free World_Imagery service doesn't actually have
