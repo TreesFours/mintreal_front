@@ -1,5 +1,6 @@
 package com.example.mistreal_mini.ui.dashboard.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,7 +33,29 @@ fun ExploreTabView(viewModel: TacticalMapViewModel) {
     } else {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(results, key = { "${it.name}_${it.latitude}_${it.longitude}" }) { res ->
+                // Geoapify/OSM discovery data never carries a photo — fetched
+                // separately (Google Places/Pexels) only for rows that
+                // actually render, not all results up front.
+                androidx.compose.runtime.LaunchedEffect(res) { viewModel.loadDiscoveryPhoto(res) }
+                val photoUrl = viewModel.discoveryPhotos["${res.name}_${res.latitude}_${res.longitude}"]
                 ListItem(
+                    leadingContent = {
+                        if (photoUrl != null) {
+                            AsyncImage(
+                                model = photoUrl,
+                                contentDescription = null,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Place, null, tint = Color.Gray, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    },
                     headlineContent = { Text(res.name, fontWeight = FontWeight.Bold, fontSize = 14.sp) },
                     supportingContent = { Text(res.category.uppercase(), fontSize = 10.sp, color = MaterialTheme.colorScheme.primary) },
                     trailingContent = {

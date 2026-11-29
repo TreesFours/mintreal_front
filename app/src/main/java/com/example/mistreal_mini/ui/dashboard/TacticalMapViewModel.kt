@@ -7,6 +7,7 @@ import android.location.Location
 import android.net.Uri
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -82,6 +83,29 @@ class TacticalMapViewModel @Inject constructor(
 
     fun clearDiscoveryError() {
         _discoveryError.value = null
+    }
+
+    // SCAN-tab results (restaurant/cafe/etc.) come from Geoapify/OSM data,
+    // which never carries a photo — a real image needs its own lookup via
+    // the same Google Places/Pexels pipeline already used for saved intel
+    // entries. Loaded lazily per result (as each row actually composes),
+    // not all 25 at once up front, and cached here so re-scrolling a row
+    // back into view never re-fires the network call.
+    private val _discoveryPhotos = mutableStateMapOf<String, String?>()
+    val discoveryPhotos: Map<String, String?> = _discoveryPhotos
+
+    fun loadDiscoveryPhoto(result: DiscoveryResult) {
+        val key = "${result.name}_${result.latitude}_${result.longitude}"
+        if (_discoveryPhotos.containsKey(key)) return
+        _discoveryPhotos[key] = null
+        viewModelScope.launch {
+            val photoUrl = try {
+                infoRepository.getLocationPhoto(result.name, result.latitude, result.longitude)
+            } catch (e: Exception) {
+                null
+            }
+            if (photoUrl != null) _discoveryPhotos[key] = photoUrl
+        }
     }
 
     val intelLog = tacticalRepository.intelLog
