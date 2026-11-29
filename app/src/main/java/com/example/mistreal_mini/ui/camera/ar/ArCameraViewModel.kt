@@ -9,8 +9,10 @@ import android.net.Uri
 import androidx.camera.core.ImageProxy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.mistreal_mini.data.local.PreferenceManager
 import com.example.mistreal_mini.data.local.entity.VerifiedFaceEntity
 import com.example.mistreal_mini.data.repository.VerifiedFaceRepository
+import com.example.mistreal_mini.util.VoicePreset
 import com.example.mistreal_mini.util.ar.DelaunayTriangulator
 import com.example.mistreal_mini.util.ar.FaceSwapCompositor
 import com.example.mistreal_mini.util.ar.FaceTrackResult
@@ -22,6 +24,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -55,6 +58,7 @@ data class PreparedSwapTarget(
 class ArCameraViewModel @Inject constructor(
     private val faceTracker: FaceTracker,
     verifiedFaceRepository: VerifiedFaceRepository,
+    private val preferenceManager: PreferenceManager,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -81,6 +85,28 @@ class ArCameraViewModel @Inject constructor(
 
     private val _isFrontCamera = MutableStateFlow(true)
     val isFrontCamera: StateFlow<Boolean> = _isFrontCamera
+
+    // Voice-over/voice-changer applied to recorded video's audio track, via
+    // VideoFilterBaker -> VoiceFxAudioProcessor. Shares the same persisted
+    // custom-pitch slider value as the chat voice-note recorder
+    // (PreferenceManager.voiceFxCustomPitch) so CUSTOM behaves consistently
+    // across the app, but the preset selection itself is scoped to this
+    // camera session only — not persisted, since it's a per-recording
+    // creative choice, not a standing setting like the chat one.
+    private val _selectedVoicePreset = MutableStateFlow(VoicePreset.NONE)
+    val selectedVoicePreset: StateFlow<VoicePreset> = _selectedVoicePreset
+
+    private val _customVoicePitch = MutableStateFlow(1.0f)
+
+    init {
+        viewModelScope.launch {
+            _customVoicePitch.value = preferenceManager.voiceFxCustomPitch.first()
+        }
+    }
+
+    fun selectVoicePreset(preset: VoicePreset) {
+        _selectedVoicePreset.value = preset
+    }
 
     /** Called from the [androidx.camera.core.ImageAnalysis.Analyzer] on its own executor thread. */
     fun onFrame(imageProxy: ImageProxy) {
@@ -174,7 +200,9 @@ class ArCameraViewModel @Inject constructor(
                 faceTracker = faceTracker,
                 sticker = _selectedSticker.value,
                 isFrontCamera = _isFrontCamera.value,
-                preparedSwapTarget = _preparedSwapTarget.value
+                preparedSwapTarget = _preparedSwapTarget.value,
+                voicePreset = _selectedVoicePreset.value,
+                customVoicePitch = _customVoicePitch.value
             )
         } catch (e: Exception) {
             Timber.e(e, "Video filter bake failed for %s", rawUri)

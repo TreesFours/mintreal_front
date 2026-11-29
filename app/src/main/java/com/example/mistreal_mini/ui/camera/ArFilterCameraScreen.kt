@@ -64,6 +64,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.mistreal_mini.ui.camera.ar.ArCameraViewModel
 import com.example.mistreal_mini.ui.camera.ar.ArStickerOverlay
 import com.example.mistreal_mini.ui.camera.ar.AR_STICKER_CATALOG
+import com.example.mistreal_mini.ui.util.LocalSfxHapticPlayer
+import com.example.mistreal_mini.util.VoicePreset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -99,6 +101,17 @@ import kotlin.coroutines.resume
  * `ImageAnalysis` + `ImageCapture` + `VideoCapture` concurrently isn't
  * guaranteed on every device's camera HAL, so the bind below falls back to
  * dropping live face tracking (not video) if the full combination throws.
+ *
+ * Also carries a voice changer for recorded video (the mic icon in the top
+ * bar) — baked into the clip's own audio track via
+ * [com.example.mistreal_mini.util.ar.VoiceFxAudioProcessor], wrapping the
+ * same [com.example.mistreal_mini.util.VoiceFxProcessor] presets used for
+ * chat voice notes, hooked into [com.example.mistreal_mini.util.ar.VideoFilterBaker]'s
+ * existing Media3 Transformer pass rather than a second remux pipeline. Not
+ * audible live during preview — only once the recording is baked. Shutter
+ * taps, sticker switches, and camera flips get short SFX/haptic feedback
+ * via [com.example.mistreal_mini.util.SfxHapticPlayer]; a missing sound
+ * resource no-ops silently rather than crashing (see that class).
  */
 @Composable
 fun ArFilterCameraScreen(
@@ -109,6 +122,7 @@ fun ArFilterCameraScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
+    val sfx = LocalSfxHapticPlayer.current
 
     val faceTrack by viewModel.faceTrack.collectAsState()
     val selectedSticker by viewModel.selectedSticker.collectAsState()
@@ -118,10 +132,12 @@ fun ArFilterCameraScreen(
     val swapPrepError by viewModel.swapPrepError.collectAsState()
     val verifiedFaces by viewModel.verifiedFaces.collectAsState()
     val isFrontCamera by viewModel.isFrontCamera.collectAsState()
+    val selectedVoicePreset by viewModel.selectedVoicePreset.collectAsState()
 
     var overlayText by remember { mutableStateOf("") }
     var showTextInput by remember { mutableStateOf(false) }
     var showFaceSwapDialog by remember { mutableStateOf(false) }
+    var showVoiceFxDialog by remember { mutableStateOf(false) }
     var isCapturing by remember { mutableStateOf(false) }
 
     var hasCameraPermission by remember {
@@ -204,6 +220,7 @@ fun ArFilterCameraScreen(
 
     fun startVideoRecording() {
         if (isRecordingVideo || isCapturing) return
+        sfx?.playToggle()
         val videoFile = File(context.cacheDir, "ar_video_${System.currentTimeMillis()}.mp4")
         val outputOptions = FileOutputOptions.Builder(videoFile).build()
         var pending = videoCapture.output.prepareRecording(context, outputOptions)
@@ -231,11 +248,13 @@ fun ArFilterCameraScreen(
     }
 
     fun stopVideoRecording() {
+        sfx?.playToggle()
         activeRecording?.stop()
     }
 
     fun capturePhoto() {
         if (isCapturing) return
+        sfx?.playTap()
         isCapturing = true
         val file = File(context.cacheDir, "ar_capture_${System.currentTimeMillis()}.jpg")
         val outputOptions = ImageCapture.OutputFileOptions.Builder(file).build()
@@ -342,7 +361,7 @@ fun ArFilterCameraScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlassPanel(modifier = Modifier.size(40.dp)) {
-                    IconButton(onClick = { viewModel.toggleCameraFacing() }) {
+                    IconButton(onClick = { sfx?.playToggle(); viewModel.toggleCameraFacing() }) {
                         Icon(Icons.Default.FlipCameraAndroid, "Flip Camera", tint = Color.White)
                     }
                 }
@@ -359,6 +378,15 @@ fun ArFilterCameraScreen(
                 GlassPanel(modifier = Modifier.size(40.dp)) {
                     IconButton(onClick = { showFaceSwapDialog = true }) {
                         Icon(Icons.Default.AutoAwesome, "AI FaceSwap", tint = if (swapTarget != null) Color.Green else Color.Yellow)
+                    }
+                }
+                GlassPanel(modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = { showVoiceFxDialog = true }) {
+                        Icon(
+                            Icons.Default.RecordVoiceOver,
+                            "Voice Changer — applied to recorded video audio",
+                            tint = if (selectedVoicePreset != VoicePreset.NONE) Color.Green else Color.White
+                        )
                     }
                 }
             }
@@ -419,6 +447,48 @@ fun ArFilterCameraScreen(
             )
         }
 
+        // Voice Changer Picker Dialog — applied to the recorded video's
+        // audio track when it's baked (ArCameraViewModel.bakeRecordedVideo),
+        // not live during preview (there's no live audio monitoring here).
+        if (showVoiceFxDialog) {
+            AlertDialog(
+                onDismissRequest = { showVoiceFxDialog = false },
+                title = { Text("Voice Changer") },
+                text = {
+                    Column {
+                        Text(
+                            "Applied to this video's audio once you stop recording — not audible live while you're filming.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.Gray
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        VoicePreset.entries.forEach { preset ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        sfx?.playToggle()
+                                        viewModel.selectVoicePreset(preset)
+                                        showVoiceFxDialog = false
+                                    }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(preset.emoji, fontSize = 18.sp, modifier = Modifier.padding(end = 12.dp))
+                                Text(preset.displayName, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                if (preset == selectedVoicePreset) {
+                                    Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showVoiceFxDialog = false }) { Text("Close") }
+                }
+            )
+        }
+
         // Text Input Box Overlay
         if (showTextInput) {
             OutlinedTextField(
@@ -466,7 +536,7 @@ fun ArFilterCameraScreen(
                             .clip(CircleShape)
                             .background(if (isSel) Color.Cyan.copy(alpha = 0.3f) else Color.DarkGray.copy(alpha = 0.5f))
                             .border(2.dp, if (isSel) Color.Cyan else Color.Transparent, CircleShape)
-                            .clickable { viewModel.selectSticker(sticker) },
+                            .clickable { sfx?.playToggle(); viewModel.selectSticker(sticker) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(sticker.emoji, fontSize = 24.sp)

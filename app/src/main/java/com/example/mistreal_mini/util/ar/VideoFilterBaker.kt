@@ -23,6 +23,7 @@ import androidx.media3.transformer.Transformer
 import com.example.mistreal_mini.ui.camera.ar.ArSticker
 import com.example.mistreal_mini.ui.camera.ar.PreparedSwapTarget
 import com.example.mistreal_mini.ui.camera.ar.StickerAnchor
+import com.example.mistreal_mini.util.VoicePreset
 import com.google.common.collect.ImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -63,9 +64,11 @@ object VideoFilterBaker {
         faceTracker: FaceTracker,
         sticker: ArSticker,
         isFrontCamera: Boolean,
-        preparedSwapTarget: PreparedSwapTarget?
+        preparedSwapTarget: PreparedSwapTarget?,
+        voicePreset: VoicePreset = VoicePreset.NONE,
+        customVoicePitch: Float = 1.0f
     ): Uri? = withContext(Dispatchers.Main) {
-        if (preparedSwapTarget == null && sticker.id == "normal") {
+        if (preparedSwapTarget == null && sticker.id == "normal" && voicePreset == VoicePreset.NONE) {
             return@withContext sourceUri // nothing to bake — skip the whole re-encode
         }
 
@@ -114,8 +117,13 @@ object VideoFilterBaker {
 
         val outputFile = File(context.cacheDir, "ar_video_baked_${System.currentTimeMillis()}.mp4")
         val mediaItem = MediaItem.Builder().setUri(sourceUri).build()
+        val audioProcessors = if (voicePreset == VoicePreset.NONE) {
+            emptyList()
+        } else {
+            listOf(VoiceFxAudioProcessor(voicePreset, customVoicePitch))
+        }
         val editedMediaItem = EditedMediaItem.Builder(mediaItem)
-            .setEffects(Effects(emptyList(), listOf(OverlayEffect(ImmutableList.of(overlay)))))
+            .setEffects(Effects(audioProcessors, listOf(OverlayEffect(ImmutableList.of(overlay)))))
             .build()
 
         val result = suspendCancellableCoroutine<Uri?> { continuation ->
