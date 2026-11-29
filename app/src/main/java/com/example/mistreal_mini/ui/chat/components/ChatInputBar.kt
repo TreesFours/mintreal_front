@@ -371,9 +371,7 @@ fun ChatInputBar(
             if (showMediaTools) {
                 MediaToolSelector(
                     onDismiss = { showMediaTools = false },
-                    onPhoto = { onCameraClick(); showMediaTools = false },
-                    onVideo = { onVideoClick(); showMediaTools = false },
-                    onArFilters = { onArCameraClick(); showMediaTools = false }
+                    onOpenCamera = { onArCameraClick(); showMediaTools = false }
                 )
             }
 

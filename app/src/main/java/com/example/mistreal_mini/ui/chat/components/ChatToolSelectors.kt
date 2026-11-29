@@ -14,12 +14,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/**
+ * Was three buttons — PHOTO/VIDEO (system camera Intent, no preview, no
+ * filters at all) sitting next to FILTERS (the in-app CameraX screen with
+ * live AR overlay, which already captures both photo AND video). Two
+ * cameras doing an overlapping job instead of one. ArFilterCameraScreen's
+ * own sticker catalog already has a "Normal" 📷 entry (no tint/overlay) at
+ * index 0 — plain, unfiltered capture was already possible from inside the
+ * one camera, so the separate plain buttons were pure duplication, not a
+ * capability gap.
+ */
 @Composable
 fun MediaToolSelector(
     onDismiss: () -> Unit,
-    onPhoto: () -> Unit,
-    onVideo: () -> Unit,
-    onArFilters: () -> Unit = {}
+    onOpenCamera: () -> Unit
 ) {
     Surface(
         modifier = Modifier.padding(16.dp),
@@ -29,9 +37,7 @@ fun MediaToolSelector(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("OPTIC INTEL", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                ToolButton(Icons.Default.PhotoCamera, "PHOTO", onPhoto)
-                ToolButton(Icons.Default.Videocam, "VIDEO", onVideo)
-                ToolButton(Icons.Default.FaceRetouchingNatural, "FILTERS", onArFilters)
+                ToolButton(Icons.Default.PhotoCamera, "CAMERA", onOpenCamera)
             }
         }
     }
