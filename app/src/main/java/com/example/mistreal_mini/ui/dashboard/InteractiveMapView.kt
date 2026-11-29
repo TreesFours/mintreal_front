@@ -165,6 +165,7 @@ fun InteractiveMapView(
     val savedIntel by mapViewModel.savedIntel.collectAsState()
     
     val isMapLoading = mapViewModel.isMapLoading.value
+    val discoveryError = mapViewModel.discoveryError.value
     val tacticalCircle = mapViewModel.tacticalCircle.value
     val isLocationEnabled = mapViewModel.isLocationEnabled.value
     val searchMarker = mapViewModel.searchMarker.value
@@ -220,6 +221,17 @@ fun InteractiveMapView(
     LaunchedEffect(Unit) {
         viewModel.loadTrend(mapIntelTitle)
         celestialViewModel.fetchCelestialData()
+    }
+
+    // SCAN-tab category chips (restaurant/cafe/atm/etc.) used to fail
+    // silently — nothing anywhere ever read discoveryError, so a tap that
+    // didn't have a focused location yet (or that genuinely hit a backend
+    // error) looked exactly like the chip wasn't registering the tap.
+    LaunchedEffect(discoveryError) {
+        if (discoveryError != null) {
+            snackbarHostState.showSnackbar(discoveryError)
+            mapViewModel.clearDiscoveryError()
+        }
     }
 
     LaunchedEffect(mapViewModel.mapFocusCoords.value) {

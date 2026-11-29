@@ -80,6 +80,10 @@ class TacticalMapViewModel @Inject constructor(
     private val _discoveryError = mutableStateOf<String?>(null)
     val discoveryError: State<String?> = _discoveryError
 
+    fun clearDiscoveryError() {
+        _discoveryError.value = null
+    }
+
     val intelLog = tacticalRepository.intelLog
     val tacticalCircle = tacticalRepository.tacticalCircle
     val tacticalPolygon = tacticalRepository.tacticalPolygon
@@ -303,7 +307,15 @@ class TacticalMapViewModel @Inject constructor(
         // from several selected pins never updates _mapFocusCoords). This is
         // what makes the scan actually reflect "what's being checked."
         val circle = tacticalCircle.value
-        val coords = circle?.let { it.latitude to it.longitude } ?: _mapFocusCoords.value ?: return
+        val coords = circle?.let { it.latitude to it.longitude } ?: _mapFocusCoords.value
+        if (coords == null) {
+            // Was a silent no-op — tapping a SCAN chip (restaurant/cafe/etc.)
+            // before ever focusing the map on a location did nothing at all,
+            // with no feedback, which reads exactly like "the tag isn't
+            // clicking right."
+            _discoveryError.value = "Tap a location on the map first, then pick a category to scan around it."
+            return
+        }
         val radius = circle?.radius ?: 2000.0
         _isMapLoading.value = true
         _discoveryError.value = null
