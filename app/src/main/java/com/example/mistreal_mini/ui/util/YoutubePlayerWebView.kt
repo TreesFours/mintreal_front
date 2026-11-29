@@ -27,6 +27,12 @@ fun YoutubePlayerWebView(videoId: String, modifier: Modifier = Modifier) {
                 settings.javaScriptEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
                 settings.cacheMode = WebSettings.LOAD_DEFAULT
+                // The IFrame player's own internal config/state loading
+                // relies on localStorage — without this it fails for some
+                // videos (Shorts especially) with a generic "video player
+                // configuration error" overlay, which reads like an app bug
+                // but is really just a missing WebView setting.
+                settings.domStorageEnabled = true
                 webChromeClient = WebChromeClient()
                 // mediaPlaybackRequiresUserGesture=false above is an Android
                 // WebView-level setting — the underlying Chromium engine still

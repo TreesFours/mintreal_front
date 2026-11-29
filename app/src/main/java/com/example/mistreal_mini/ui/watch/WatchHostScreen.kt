@@ -6,6 +6,7 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,6 +56,7 @@ fun WatchHostScreen(
     var isRequesting by remember { mutableStateOf(false) }
     var selectedMediaMode by remember { mutableStateOf("screen") } // "screen", "media", "earthcam"
     var selectedMediaUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedMediaIsVideo by remember { mutableStateOf(true) }
     var selectedEarthCam by remember { mutableStateOf<EarthCamItem?>(null) }
     var showEarthCamPicker by remember { mutableStateOf(false) }
     var pendingCoHostRequest by remember { mutableStateOf<String?>(null) }
@@ -88,6 +90,7 @@ fun WatchHostScreen(
     val mediaFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             selectedMediaUri = uri
+            selectedMediaIsVideo = context.contentResolver.getType(uri)?.startsWith("video") != false
             android.widget.Toast.makeText(context, "Selected broadcast media: $uri", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -111,6 +114,7 @@ fun WatchHostScreen(
         )
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -314,13 +318,48 @@ fun WatchHostScreen(
                 }) { Text("Stop Broadcast") }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    "You can minimize this screen and keep using the app — dual broadcasting continues in the background.",
+                    if (selectedMediaMode == "screen") {
+                        "You can minimize this screen and keep using the app — dual broadcasting continues in the background."
+                    } else {
+                        "Keep this screen open — viewers see whatever's actually on the display, and the full-screen version of your picked media is shown over this screen while broadcasting."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     color = Color.Gray
                 )
             }
         }
+    }
+
+    // The screen-capture pipeline broadcasts whatever is literally on the
+    // display — so for "media"/"earthcam" mode, the fix for "it broadcasts
+    // the screenshot, not my picked file" is to put the picked file's own
+    // full-screen player ON the display for the whole broadcast, instead of
+    // building a separate WebRTC video source from scratch. Reuses the
+    // exact same, already-proven MediaProjection pipeline "screen" mode
+    // uses; this is the only thing capture actually sees while it's up.
+    if (sessionId != null && selectedMediaMode != "screen") {
+        MediaBroadcastOverlay(
+            mediaMode = selectedMediaMode,
+            mediaUri = selectedMediaUri,
+            mediaIsVideo = selectedMediaIsVideo,
+            earthCam = selectedEarthCam,
+            sessionId = sessionId.orEmpty(),
+            viewerCount = viewerCount,
+            hasRecording = hasRecording,
+            saveState = saveState,
+            onSave = {
+                context.startService(Intent(context, WatchHostService::class.java).apply {
+                    action = WatchHostService.ACTION_SAVE_RECORDING
+                })
+            },
+            onStop = {
+                context.startService(Intent(context, WatchHostService::class.java).apply {
+                    action = WatchHostService.ACTION_STOP
+                })
+            }
+        )
+    }
     }
 
     // World Cams & Drone RTSP Directory Dialog
@@ -407,6 +446,104 @@ fun WatchHostScreen(
                                 showEarthCamPicker = false
                             }
                         }) { Text("Use") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The actual fix for "picking a file still broadcasts the screenshot" —
+ * [WatchHostScreen]'s capture pipeline only ever sees the real display, so
+ * this puts the picked video/photo (or World Cam) full-screen, on the
+ * display, for as long as the broadcast runs. Viewer-facing controls
+ * (viewer count, save, stop) sit in a compact bar over the media rather
+ * than replacing it, so they don't end up broadcast as part of the content
+ * — the only chrome a viewer sees is whatever this overlay draws, so
+ * keeping that bar visually minimal matters here more than in a normal UI.
+ */
+@Composable
+private fun MediaBroadcastOverlay(
+    mediaMode: String,
+    mediaUri: Uri?,
+    mediaIsVideo: Boolean,
+    earthCam: EarthCamItem?,
+    sessionId: String,
+    viewerCount: Int,
+    hasRecording: Boolean,
+    saveState: String,
+    onSave: () -> Unit,
+    onStop: () -> Unit
+) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        when {
+            mediaMode == "media" && mediaUri != null && mediaIsVideo -> {
+                com.example.mistreal_mini.ui.util.FeedVideoPlayer(
+                    videoUrl = mediaUri.toString(),
+                    isActive = true,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            mediaMode == "media" && mediaUri != null -> {
+                coil.compose.AsyncImage(
+                    model = mediaUri,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                )
+            }
+            mediaMode == "earthcam" && earthCam != null && earthCam.streamUrl.contains("youtube.com") -> {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        android.webkit.WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            loadUrl(earthCam.streamUrl)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            mediaMode == "earthcam" && earthCam != null -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Can't play this stream — only YouTube cams are supported today.", color = Color.White)
+                }
+            }
+            else -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No media selected", color = Color.White)
+                }
+            }
+        }
+
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+            color = Color.Black.copy(alpha = 0.72f)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(sessionId, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(
+                        "$viewerCount viewer${if (viewerCount == 1) "" else "s"} connected",
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 11.sp
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconButton(onClick = onSave, enabled = hasRecording && saveState != "saving" && saveState != "saved") {
+                        Icon(Icons.Default.Save, "Save Broadcast", tint = Color.White)
+                    }
+                    Button(onClick = onStop, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))) {
+                        Text("Stop")
                     }
                 }
             }
