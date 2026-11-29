@@ -134,6 +134,17 @@ fun MarketScreen(
         }
     ) { padding ->
         LazyColumn(modifier = Modifier.padding(padding).fillMaxSize()) {
+            // --- Holiday flash placement (paid, location-aware — see
+            // GET /api/adverts/flash) — deliberately above the ticker bands,
+            // and never mixed into the Businesses/Marketplace tabs below.
+            item {
+                val flashAdverts by viewModel.flashAdverts.collectAsState()
+                FlashAdBar(
+                    adverts = flashAdverts,
+                    onSelect = { ad -> ad.ownerDeviceId?.let { onViewOwnerProfile(it, ad.ownerName, null, ad.businessId) } }
+                )
+            }
+
             // --- Ticker bands (Endless Auto-Scrolling Marquee) ---
             // Tapping any chip opens the real chart popup below — this used
             // to be an always-visible inline card that didn't actually draw
@@ -654,6 +665,64 @@ private fun TickerChartDialog(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Same auto-scroll mechanism as MarqueeTickerRow below, different content —
+ * kept as its own composable rather than generified over both, since a
+ * flash-ad card (image/title/price/owner) and a ticker chip (symbol/price/
+ * change%) don't share enough shape to be worth forcing into one type.
+ */
+@Composable
+private fun FlashAdBar(adverts: List<com.example.mistreal_mini.data.api.FlashAdvert>, onSelect: (com.example.mistreal_mini.data.api.FlashAdvert) -> Unit) {
+    if (adverts.isEmpty()) return
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val endlessAdverts = remember(adverts) { adverts + adverts + adverts }
+
+    LaunchedEffect(adverts) {
+        while (true) {
+            kotlinx.coroutines.delay(2500)
+            val currentIdx = listState.firstVisibleItemIndex
+            val targetIdx = (currentIdx + 1) % endlessAdverts.size
+            listState.animateScrollToItem(targetIdx)
+        }
+    }
+
+    Column(modifier = Modifier.padding(top = 8.dp)) {
+        Text("🎉 HOLIDAY FLASH SALES", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp))
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(endlessAdverts) { ad -> FlashAdChip(ad, onClick = { onSelect(ad) }) }
+        }
+    }
+}
+
+@Composable
+private fun FlashAdChip(ad: com.example.mistreal_mini.data.api.FlashAdvert, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+        modifier = Modifier.clickable { onClick() }
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (ad.imageUrl != null) {
+                coil.compose.AsyncImage(
+                    model = ad.imageUrl,
+                    contentDescription = ad.title,
+                    modifier = Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Column {
+                Text(ad.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                ad.price?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
             }
         }
     }

@@ -74,6 +74,7 @@ class MarketViewModel @Inject constructor(
             val loaded = (result as? Resource.Success)?.data?.filter { it.price != null }
             _quotes.value = if (!loaded.isNullOrEmpty()) loaded else DEFAULT_MARKET_QUOTES
         }
+        loadFlashAdverts()
     }
 
     private val _selectedTicker = MutableStateFlow<String?>("BTC")
@@ -283,6 +284,20 @@ class MarketViewModel @Inject constructor(
 
     private val _advertPostError = MutableStateFlow<String?>(null)
     val advertPostError = _advertPostError.asStateFlow()
+
+    // Holiday flash placement — separate surface from _adverts above, never
+    // mixed into the normal listing. Visibility is server-computed from
+    // each advert's location, so this is just "whatever's eligible right
+    // now," refreshed whenever the Market screen loads.
+    private val _flashAdverts = MutableStateFlow<List<com.example.mistreal_mini.data.api.FlashAdvert>>(emptyList())
+    val flashAdverts = _flashAdverts.asStateFlow()
+
+    fun loadFlashAdverts() {
+        viewModelScope.launch {
+            val result = businessRepository.getFlashAdverts()
+            _flashAdverts.value = (result as? Resource.Success)?.data ?: emptyList()
+        }
+    }
 
     fun onAdvertCategorySelected(category: String) {
         _advertCategory.value = category

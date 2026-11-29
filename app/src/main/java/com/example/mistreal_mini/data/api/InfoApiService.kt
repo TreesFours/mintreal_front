@@ -225,6 +225,19 @@ interface InfoApiService {
     @PATCH("api/adverts/{id}")
     suspend fun updateAdvertStatus(@Path("id") id: String, @Body request: UpdateAdvertStatusRequest): SocialActionResponse
 
+    // Holiday flash placement (gated on the 'flash_ads' add-on) — separate
+    // from GET api/adverts above by design, never mixed into the normal
+    // listing; visibility is computed server-side from the posting
+    // business's own location's current holiday window.
+    @GET("api/adverts/flash")
+    suspend fun getFlashAdverts(): FlashAdvertsResponse
+
+    @POST("api/adverts/{id}/flash")
+    suspend fun setAdvertFlash(@Path("id") id: String, @Body request: SetAdvertFlashRequest): SocialActionResponse
+
+    @DELETE("api/adverts/{id}/flash")
+    suspend fun clearAdvertFlash(@Path("id") id: String, @Body request: SetAdvertFlashRequest): SocialActionResponse
+
     @POST("api/meetups")
     suspend fun proposeMeetup(@Body request: ProposeMeetupRequest): MeetupResponse
 
@@ -568,6 +581,26 @@ data class RemoteAdvert(
     val ownerName: String? = null,
     val ownerPhotoUrl: String? = null
 )
+
+// Deliberately slimmer than RemoteAdvert — the scrolling flash bar only
+// ever shows a thumbnail, title, price, and who's offering it.
+data class FlashAdvert(
+    val id: String,
+    val businessId: String,
+    val title: String,
+    val price: String? = null,
+    val imageUrl: String? = null,
+    val ownerName: String? = null,
+    val ownerDeviceId: String? = null
+)
+
+data class FlashAdvertsResponse(
+    val success: Boolean,
+    val adverts: List<FlashAdvert> = emptyList(),
+    val error: String? = null
+)
+
+data class SetAdvertFlashRequest(val deviceId: String)
 
 data class AdvertsResponse(
     val success: Boolean,

@@ -257,4 +257,19 @@ class BusinessRepository @Inject constructor(
         val response = api.updateAdvertStatus(advertId, com.example.mistreal_mini.data.api.UpdateAdvertStatusRequest(deviceId, status))
         if (response.success) Resource.Success(Unit) else Resource.Error(response.error ?: "Failed to update advert")
     }
+
+    // Separate from getAdverts() above by design — flash ads never mix into
+    // the normal listing, only the Market screen's dedicated scrolling bar.
+    suspend fun getFlashAdverts(): Resource<List<com.example.mistreal_mini.data.api.FlashAdvert>> =
+        safeApiCall("Failed to load flash adverts") {
+            val response = api.getFlashAdverts()
+            if (response.success) Resource.Success(response.adverts)
+            else Resource.Error(response.error ?: "Failed to load flash adverts")
+        }
+
+    suspend fun setAdvertFlash(advertId: String, enabled: Boolean): Resource<Unit> = safeApiCall("Failed to update flash placement") {
+        val request = com.example.mistreal_mini.data.api.SetAdvertFlashRequest(deviceId)
+        val response = if (enabled) api.setAdvertFlash(advertId, request) else api.clearAdvertFlash(advertId, request)
+        if (response.success) Resource.Success(Unit) else Resource.Error(response.error ?: "Failed to update flash placement")
+    }
 }
