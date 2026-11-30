@@ -57,7 +57,16 @@ class CelestialViewModel @Inject constructor(
         // 30-min background worker (CelestialWorker) but the results were
         // discarded rather than ever stored/surfaced — tracking them here
         // directly instead, alongside the original seven bodies.
-        val bodies = listOf("10", "199", "299", "399", "499", "599", "699", "799", "899", "301", "999") // Sun, Merc, Venus, Earth, Mars, Jup, Sat, Uranus, Neptune, Moon, Pluto
+        // resolveCelestialIcon (CelestialLedger.kt) already special-cases
+        // every one of these moon ids — the UI was ready for this list to
+        // grow, it just never actually had these in it.
+        val bodies = listOf(
+            "10", "199", "299", "399", "499", "599", "699", "799", "899", "301", "999", // Sun, Merc, Venus, Earth, Mars, Jup, Sat, Uranus, Neptune, Moon, Pluto
+            "401", "402", // Mars: Phobos, Deimos
+            "501", "502", "503", "504", // Jupiter: Io, Europa, Ganymede, Callisto
+            "606", // Saturn: Titan
+            "801" // Neptune: Triton
+        )
         _celestialPositions.clear()
         bodies.forEach { body ->
             val result = infoRepository.getCelestialVectors(body, loc?.latitude, loc?.longitude)
@@ -94,7 +103,12 @@ class CelestialViewModel @Inject constructor(
                 CelestialObject(
                     id = pos.body,
                     name = pos.name ?: pos.body,
-                    type = if (pos.body == "301") "SATELLITE" else (if(pos.body == "10") "STAR" else "PLANET"),
+                    type = when {
+                        pos.body == "301" -> "SATELLITE"
+                        pos.body == "10" -> "STAR"
+                        pos.body in MOON_BODY_IDS -> "MOON"
+                        else -> "PLANET"
+                    },
                     azimuth = pos.azimuth?.toFloat() ?: 0f,
                     elevation = pos.elevation?.toFloat() ?: 0f,
                     status = pos.status ?: "Unavailable",
@@ -103,17 +117,22 @@ class CelestialViewModel @Inject constructor(
                     distSun = pos.distSun ?: "N/A",
                     description = pos.description ?: "Live position data is temporarily unavailable.",
                     relativeToMoon = pos.relativeToMoon ?: "",
-                    isLive = pos.success
+                    isLive = pos.success,
+                    imageUrl = pos.imageUrl
                 )
             )
         }
     }
 
     companion object {
+        private val MOON_BODY_IDS = setOf("401", "402", "501", "502", "503", "504", "606", "801")
         private val BODY_NAMES = mapOf(
             "10" to "Sun", "199" to "Mercury", "299" to "Venus", "399" to "Earth",
             "499" to "Mars", "599" to "Jupiter", "699" to "Saturn", "799" to "Uranus",
-            "899" to "Neptune", "301" to "Moon", "999" to "Pluto"
+            "899" to "Neptune", "301" to "Moon", "999" to "Pluto",
+            "401" to "Phobos", "402" to "Deimos",
+            "501" to "Io", "502" to "Europa", "503" to "Ganymede", "504" to "Callisto",
+            "606" to "Titan", "801" to "Triton"
         )
     }
 }
@@ -130,5 +149,6 @@ data class CelestialObject(
     val distSun: String,
     val description: String,
     val relativeToMoon: String,
-    val isLive: Boolean = true
+    val isLive: Boolean = true,
+    val imageUrl: String? = null
 )

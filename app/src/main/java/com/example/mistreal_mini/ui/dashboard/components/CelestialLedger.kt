@@ -180,7 +180,23 @@ fun CelestialObjectCard(
                 Column(modifier = Modifier.padding(top = 16.dp)) {
                     HorizontalDivider(thickness = 0.5.dp, color = Color.Gray.copy(alpha = 0.2f))
                     Spacer(modifier = Modifier.height(16.dp))
-                    
+
+                    // JPL Horizons (the position/distance data below) has no
+                    // imagery of its own — this is a real photo from NASA's
+                    // separate Images API, keyed off the body's resolved name.
+                    obj.imageUrl?.let { url ->
+                        coil.compose.AsyncImage(
+                            model = url,
+                            contentDescription = obj.name,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
                     // Tactical Direction
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Navigation, null, 

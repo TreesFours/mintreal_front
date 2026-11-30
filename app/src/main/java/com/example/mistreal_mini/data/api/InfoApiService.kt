@@ -377,12 +377,16 @@ data class CelestialVectorResponse(
     val success: Boolean,
     val body: String,
     val name: String? = null,
+    val category: String? = null,
     val azimuth: Double? = null,
     val elevation: Double? = null,
     val orientation: String? = null,
     val distEarth: String? = null,
     val distSun: String? = null,
     val description: String? = null,
+    // JPL Horizons itself has no imagery — this is a real photo/render from
+    // NASA's separate free Images API, keyed off the body's resolved name.
+    val imageUrl: String? = null,
     val relativeToMoon: String? = null,
     val status: String? = null
 )
