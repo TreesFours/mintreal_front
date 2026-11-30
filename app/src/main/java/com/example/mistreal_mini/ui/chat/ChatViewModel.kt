@@ -107,7 +107,7 @@ class ChatViewModel @Inject constructor(
     private val _errorEvents = MutableSharedFlow<String>()
     val errorEvents = _errorEvents.asSharedFlow()
 
-    private val _selectedProvider = mutableStateOf(savedStateHandle.get<String>("selectedProvider") ?: "dynamic")
+    private val _selectedProvider = mutableStateOf(savedStateHandle.get<String>("selectedProvider") ?: DEFAULT_RELIABLE_MODEL_ID)
     val selectedProvider: State<String> = _selectedProvider
 
     private val aiProviderSelector = AiProviderSelector(

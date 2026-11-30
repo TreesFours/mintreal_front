@@ -19,6 +19,16 @@ import kotlinx.coroutines.launch
  * getSelectedProvider/setSelectedProvider here) since that's genuinely
  * cross-cutting — read from many other places in the message-sending path.
  */
+// "Dynamic (Best Fit)" used to live-rank a Gemini model by name-substring
+// alone (pro/flash tier), with zero awareness of whether the picked model
+// actually supported what the current message needed (an attached image,
+// audio, etc.) -- intermittent "not supported" errors traced directly to
+// this, not a fluke. Removed outright rather than made capability-aware:
+// this free OpenRouter model is already this app's own proven fallback
+// (see aiService.ts's OpenRouter cascade) -- real, free, no per-user
+// Gemini billing concern, no live-ranking risk.
+const val DEFAULT_RELIABLE_MODEL_ID = "meta-llama/llama-3.3-70b-instruct:free"
+
 class AiProviderSelector(
     private val repository: AiRepository,
     private val infoRepository: InfoRepository,
@@ -70,8 +80,6 @@ class AiProviderSelector(
                 val providers = result.data.orEmpty()
                 _availableProviders.clear()
 
-                _availableProviders.add(AiModelResponse("dynamic", "Dynamic (Best Fit)", "mistreal", false, "Free"))
-
                 val filteredProviders = if (isPro()) {
                     providers
                 } else {
@@ -83,8 +91,8 @@ class AiProviderSelector(
                     emitEvent("Free tier has limited AI access. Upgrade to Premium for all models.")
                 }
 
-                if (filteredProviders.none { it.id == getSelectedProvider() } && getSelectedProvider() != "dynamic") {
-                    setSelectedProvider("dynamic")
+                if (filteredProviders.none { it.id == getSelectedProvider() }) {
+                    setSelectedProvider(DEFAULT_RELIABLE_MODEL_ID)
                 }
 
                 // 🛡️ Trigger Tactical Categorization
@@ -92,8 +100,7 @@ class AiProviderSelector(
             }
             is Resource.Error -> {
                 _availableProviders.clear()
-                _availableProviders.add(AiModelResponse("dynamic", "Dynamic (Best Fit)", "mistreal", false, "Free"))
-                setSelectedProvider("dynamic")
+                setSelectedProvider(DEFAULT_RELIABLE_MODEL_ID)
                 emitEvent(result.message ?: "Could not reach the AI backend.")
             }
             else -> {}
@@ -102,11 +109,6 @@ class AiProviderSelector(
 
     private fun groupModels(models: List<AiModelResponse>) {
         val groups = mutableMapOf<String, MutableList<AiModelResponse>>()
-
-        // 1. COMMAND CENTER (Always at top)
-        groups["COMMAND CENTER"] = mutableListOf(
-            AiModelResponse("dynamic", "Mistreal Dynamic", "mistreal", false, "Free")
-        )
 
         models.forEach { model ->
             val id = model.id.lowercase()
