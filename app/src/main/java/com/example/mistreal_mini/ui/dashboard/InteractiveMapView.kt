@@ -404,8 +404,37 @@ fun InteractiveMapView(
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     isMapReady = true
                                 }
+                                // Catches the raw HTTP status/body for a
+                                // failed sub-resource (a map tile request,
+                                // for instance) directly -- more reliable
+                                // than hoping the page's own JS happens to
+                                // console.log on a failed image load.
+                                override fun onReceivedHttpError(
+                                    view: WebView?,
+                                    request: android.webkit.WebResourceRequest?,
+                                    errorResponse: android.webkit.WebResourceResponse?
+                                ) {
+                                    timber.log.Timber.tag("MapWebView").w(
+                                        "HTTP ${errorResponse?.statusCode} for ${request?.url}"
+                                    )
+                                }
                             }
-                            
+                            // No custom WebChromeClient existed before, so
+                            // every console.log/console.error the embedded
+                            // Leaflet JS ever emitted (tile load failures,
+                            // "API key required"-style CDN error bodies,
+                            // script exceptions) went nowhere — genuinely
+                            // undebuggable without this. Now shows up in
+                            // logcat tagged MapWebView.
+                            webChromeClient = object : android.webkit.WebChromeClient() {
+                                override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
+                                    timber.log.Timber.tag("MapWebView").d(
+                                        "${message.message()} (${message.sourceId()}:${message.lineNumber()})"
+                                    )
+                                    return true
+                                }
+                            }
+
                             addJavascriptInterface(object {
                                 @android.webkit.JavascriptInterface
                                 fun onMapClick(lat: Double, lon: Double) {

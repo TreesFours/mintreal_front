@@ -83,6 +83,33 @@ private fun DisasterMiniMap(latitude: Double, longitude: Double, severity: Strin
         factory = { context ->
             WebView(context).apply {
                 settings.javaScriptEnabled = true
+                // Same class of gap as the YouTube player fix earlier this
+                // session -- Leaflet's own internal state can depend on
+                // localStorage, and this was never set here at all.
+                settings.domStorageEnabled = true
+                // Nothing logged either console messages or failed tile/
+                // script loads before -- a genuinely blank map (confirmed
+                // by screenshot) and a script error both looked identical
+                // from here. Tagged DisasterMiniMap in logcat.
+                webChromeClient = object : android.webkit.WebChromeClient() {
+                    override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
+                        timber.log.Timber.tag("DisasterMiniMap").d(
+                            "${message.message()} (${message.sourceId()}:${message.lineNumber()})"
+                        )
+                        return true
+                    }
+                }
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onReceivedHttpError(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?,
+                        errorResponse: android.webkit.WebResourceResponse?
+                    ) {
+                        timber.log.Timber.tag("DisasterMiniMap").w(
+                            "HTTP ${errorResponse?.statusCode} for ${request?.url}"
+                        )
+                    }
+                }
                 loadDataWithBaseURL(null, getDisasterMapHtml(latitude, longitude, severity, label), "text/html", "UTF-8", null)
             }
         }
