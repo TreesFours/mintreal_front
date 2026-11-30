@@ -111,10 +111,7 @@ fun ChatInputBar(
 
     val canSend = (text.isNotBlank() || pendingAttachments.isNotEmpty()) && !isLoading
 
-    Surface(
-        tonalElevation = 8.dp, 
-        shadowElevation = 12.dp,
-        color = MaterialTheme.colorScheme.surface,
+    com.example.mistreal_mini.ui.components.GlassPanel(
         modifier = Modifier.navigationBarsPadding(),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {

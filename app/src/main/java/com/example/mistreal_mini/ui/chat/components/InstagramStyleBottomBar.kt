@@ -1,6 +1,7 @@
 package com.example.mistreal_mini.ui.chat.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -11,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mistreal_mini.ui.components.GlassPanel
 
 /**
  * 5-Button Instagram-Style Bottom Navigation Bar
@@ -30,11 +32,9 @@ fun InstagramStyleBottomBar(
     // enableEdgeToEdge() is on app-wide (MainActivity.kt) — without this,
     // the system navigation bar (gesture pill or 3-button bar) draws right
     // on top of this row's bottom edge on every screen that hosts it.
-    Surface(
+    GlassPanel(
         modifier = modifier.fillMaxWidth().navigationBarsPadding(),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-        tonalElevation = 12.dp,
-        shadowElevation = 8.dp
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     ) {
         Row(
             modifier = Modifier

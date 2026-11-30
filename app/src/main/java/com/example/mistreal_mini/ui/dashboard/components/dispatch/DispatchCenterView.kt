@@ -119,17 +119,14 @@ fun DispatchCenterView(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Card(
+            com.example.mistreal_mini.ui.components.GlassPanel(
                 modifier = Modifier.weight(1f).clickable { onAdvertiseClick() },
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                )
+                shape = RoundedCornerShape(14.dp)
             ) {
-                Column(modifier = Modifier.padding(10.dp)) {
+                Column(modifier = Modifier.padding(10.dp).fillMaxWidth()) {
                     Icon(Icons.Default.Campaign, "Billboard", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("ADVERTISE", fontWeight = FontWeight.Black, fontSize = 10.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("ADVERTISE", fontWeight = FontWeight.Black, fontSize = 10.sp, color = Color.White)
                     Text("Market & Social", fontSize = 8.sp, color = Color.Gray)
                 }
             }
@@ -137,17 +134,14 @@ fun DispatchCenterView(
             // Comms, where someone composing a broadcast is already in a
             // "post something" mindset and immediate-need posting fits
             // naturally.
-            Card(
+            com.example.mistreal_mini.ui.components.GlassPanel(
                 modifier = Modifier.weight(1f).clickable { onOpenNeeds() },
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-                )
+                shape = RoundedCornerShape(14.dp)
             ) {
-                Column(modifier = Modifier.padding(10.dp)) {
+                Column(modifier = Modifier.padding(10.dp).fillMaxWidth()) {
                     Icon(Icons.Default.Handyman, "Needs", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("POST A NEED", fontWeight = FontWeight.Black, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Text("POST A NEED", fontWeight = FontWeight.Black, fontSize = 10.sp, color = Color.White)
                     Text("Alerts nearby skills", fontSize = 8.sp, color = Color.Gray)
                 }
             }

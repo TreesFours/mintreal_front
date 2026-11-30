@@ -43,9 +43,8 @@ fun VoiceRecordingBar(
     selectedVoicePreset: VoicePreset = VoicePreset.NONE,
     onVoicePresetSelected: (VoicePreset) -> Unit = {}
 ) {
-    Surface(
-        tonalElevation = 4.dp,
-        shadowElevation = 8.dp,
+    com.example.mistreal_mini.ui.components.GlassPanel(
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         modifier = Modifier.fillMaxWidth().navigationBarsPadding()
     ) {
         Column(modifier = Modifier.padding(12.dp).fillMaxWidth()) {

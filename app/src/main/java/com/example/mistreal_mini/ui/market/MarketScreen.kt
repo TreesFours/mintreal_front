@@ -570,11 +570,9 @@ private fun TickerChartDialog(
     val displayedCandles = if (intradayInterval != null) intradayCandles else dailyCandles.takeLast(timeframeDays)
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
+        com.example.mistreal_mini.ui.components.GlassPanel(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            shape = RoundedCornerShape(20.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(

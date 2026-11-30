@@ -64,6 +64,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.mistreal_mini.ui.camera.ar.ArCameraViewModel
 import com.example.mistreal_mini.ui.camera.ar.ArStickerOverlay
 import com.example.mistreal_mini.ui.camera.ar.AR_STICKER_CATALOG
+import com.example.mistreal_mini.ui.components.GlassPanel
 import com.example.mistreal_mini.ui.util.LocalSfxHapticPlayer
 import com.example.mistreal_mini.util.VoicePreset
 import kotlinx.coroutines.delay
@@ -353,34 +354,34 @@ fun ArFilterCameraScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlassPanel(modifier = Modifier.size(40.dp)) {
+            GlassPanel(modifier = Modifier.size(40.dp), shape = CircleShape) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.Default.Close, "Exit", tint = Color.White)
                 }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassPanel(modifier = Modifier.size(40.dp)) {
+                GlassPanel(modifier = Modifier.size(40.dp), shape = CircleShape) {
                     IconButton(onClick = { sfx?.playToggle(); viewModel.toggleCameraFacing() }) {
                         Icon(Icons.Default.FlipCameraAndroid, "Flip Camera", tint = Color.White)
                     }
                 }
-                GlassPanel(modifier = Modifier.size(40.dp)) {
+                GlassPanel(modifier = Modifier.size(40.dp), shape = CircleShape) {
                     IconButton(onClick = { galleryLauncher.launch("image/*") }) {
                         Icon(Icons.Default.PhotoLibrary, "Gallery", tint = Color.White)
                     }
                 }
-                GlassPanel(modifier = Modifier.size(40.dp)) {
+                GlassPanel(modifier = Modifier.size(40.dp), shape = CircleShape) {
                     IconButton(onClick = { showTextInput = !showTextInput }) {
                         Text("Aa", color = Color.White, fontWeight = FontWeight.Black, fontSize = 16.sp)
                     }
                 }
-                GlassPanel(modifier = Modifier.size(40.dp)) {
+                GlassPanel(modifier = Modifier.size(40.dp), shape = CircleShape) {
                     IconButton(onClick = { showFaceSwapDialog = true }) {
                         Icon(Icons.Default.AutoAwesome, "AI FaceSwap", tint = if (swapTarget != null) Color.Green else Color.Yellow)
                     }
                 }
-                GlassPanel(modifier = Modifier.size(40.dp)) {
+                GlassPanel(modifier = Modifier.size(40.dp), shape = CircleShape) {
                     IconButton(onClick = { showVoiceFxDialog = true }) {
                         Icon(
                             Icons.Default.RecordVoiceOver,
@@ -598,50 +599,6 @@ fun ArFilterCameraScreen(
                 )
             }
         }
-    }
-}
-
-/**
- * Frosted-glass chrome: a translucent dark base (so it reads against a
- * bright camera feed), a soft gradient border, and a slow diagonal light
- * sweep looping behind the content. Real backdrop blur only kicks in on
- * API 31+ ([Modifier.blur] is a no-op below that); everything else degrades
- * gracefully to the plain tinted-glass look.
- */
-@Composable
-private fun GlassPanel(
-    modifier: Modifier = Modifier,
-    shape: Shape = CircleShape,
-    content: @Composable () -> Unit
-) {
-    val sheen by rememberInfiniteTransition(label = "glass-sheen").animateFloat(
-        initialValue = -1f,
-        targetValue = 2f,
-        animationSpec = infiniteRepeatable(animation = tween(3200, easing = LinearEasing)),
-        label = "sheen-offset"
-    )
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(1.dp) else Modifier)
-            .background(Color.Black.copy(alpha = 0.38f))
-            .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.02f))))
-            .drawWithContent {
-                drawContent()
-                val sweepWidth = size.width * 0.7f
-                val x = size.width * sheen
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent),
-                        start = Offset(x - sweepWidth, 0f),
-                        end = Offset(x, size.height)
-                    )
-                )
-            }
-            .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.04f))), shape),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
     }
 }
 
