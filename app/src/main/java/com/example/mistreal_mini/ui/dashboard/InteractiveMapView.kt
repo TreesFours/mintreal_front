@@ -1082,12 +1082,22 @@ private fun getMapHtml(): String = """
             // kind of mass-market mobile-app traffic, neither of which a
             // generic WebView Leaflet instance provides, so OSM's abuse
             // detection blocks it with a 418 ("access blocked"). CartoDB's
-            // Voyager tiles (still OSM-data-attributed, just served through
-            // a provider whose terms actually allow this usage) are now the
-            // primary layer instead of a reactive fallback — no more direct
-            // policy-violating request happens at all.
-            var baseLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-                subdomains: 'abcd',
+            // Voyager tiles were swapped in as the fix for that, but
+            // confirmed live on a real device: every tile now comes back
+            // with a literal "API KEY REQUIRED — carto.com/basemaps/apikey"
+            // watermark baked into the image itself (a real HTTP 200, real
+            // image bytes — the kind of failure that's invisible to a
+            // status-code check and only shows up by actually looking at
+            // the rendered tile). CartoDB's free anonymous basemap tier
+            // apparently no longer exists. Esri's ArcGIS tile services are
+            // the one provider already proven keyless and working in this
+            // exact app (the satellite layer right below already uses
+            // server.arcgisonline.com with zero issues) — their dark-canvas
+            // base map matches this app's tactical dark theme the Voyager
+            // style never did anyway.
+            var baseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Tiles &copy; Esri',
+                maxNativeZoom: 16,
                 maxZoom: 20
             }).addTo(map);
             var satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {

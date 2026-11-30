@@ -142,7 +142,13 @@ private fun getDisasterMapHtml(lat: Double, lon: Double, severity: String, label
             <div id="map"></div>
             <script>
                 var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([$lat, $lon], 6);
-                L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 18 }).addTo(map);
+                // CartoDB's free anonymous basemap tier no longer exists —
+                // confirmed on the tactical map's identical layer, every
+                // tile comes back with an "API KEY REQUIRED" watermark
+                // baked in instead of real map data (a real HTTP 200, so it
+                // never looked like a failure from the outside). Esri's
+                // dark-canvas tiles are the same keyless fix used there.
+                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 18 }).addTo(map);
                 var marker = L.circleMarker([$lat, $lon], {
                     radius: 10, color: '$markerColor', fillColor: '$markerColor', fillOpacity: 0.7, weight: 2
                 }).addTo(map);
