@@ -221,20 +221,10 @@ fun IntelligenceFeedView(
             }
         }
 
-        if (selectedCategory == "ALL" || selectedCategory == "ORBITAL") {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth().clickable { onOrbitalClick() },
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                ) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Public, null, tint = MaterialTheme.colorScheme.secondary)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text("Celestial Intelligence Dashboard", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
+        // Celestial access moved to a top-bar icon (see DashboardScreen's
+        // TopAppBar) -- this full-width card took real space in the feed
+        // for a link, not actual content, every single time the Intel tab
+        // was open.
 
         val filteredArticles = articles.filter { article ->
             when (selectedCategory) {

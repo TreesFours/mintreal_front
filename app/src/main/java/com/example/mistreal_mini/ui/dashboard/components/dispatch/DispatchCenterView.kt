@@ -111,55 +111,45 @@ fun DispatchCenterView(
             .fillMaxSize()
             .padding(12.dp)
     ) {
-        // Illuminated Billboard Ad Banner (1-tap access to Advertise flow)
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onAdvertiseClick() },
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-            )
+        // Advertise + Needs, side by side — two separate full-width stacked
+        // cards here used to push the actual composer and TRANSMIT button
+        // below the fold on typical screens, forcing a scroll just to reach
+        // the one control this screen is actually for.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(12.dp).fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            Card(
+                modifier = Modifier.weight(1f).clickable { onAdvertiseClick() },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                )
             ) {
-                Icon(Icons.Default.Campaign, "Billboard", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("📢 ADVERTISE YOUR BUSINESS HERE", fontWeight = FontWeight.Black, fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text("Launch target ads on Market & Social feeds", fontSize = 9.sp, color = Color.Gray)
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Icon(Icons.Default.Campaign, "Billboard", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("ADVERTISE", fontWeight = FontWeight.Black, fontSize = 10.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("Market & Social", fontSize = 8.sp, color = Color.Gray)
                 }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
             }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Needs was only ever reachable from Settings — no link from Comms,
-        // where someone composing a broadcast is already in a "post
-        // something" mindset and immediate-need posting fits naturally.
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onOpenNeeds() },
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-            )
-        ) {
-            Row(
-                modifier = Modifier.padding(12.dp).fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            // Needs was only ever reachable from Settings — no link from
+            // Comms, where someone composing a broadcast is already in a
+            // "post something" mindset and immediate-need posting fits
+            // naturally.
+            Card(
+                modifier = Modifier.weight(1f).clickable { onOpenNeeds() },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                )
             ) {
-                Icon(Icons.Default.Handyman, "Needs", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("POST AN IMMEDIATE NEED", fontWeight = FontWeight.Black, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Text("Alerts nearby users with the matching skill set", fontSize = 9.sp, color = Color.Gray)
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Icon(Icons.Default.Handyman, "Needs", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("POST A NEED", fontWeight = FontWeight.Black, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Text("Alerts nearby skills", fontSize = 8.sp, color = Color.Gray)
                 }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.secondary)
             }
         }
 

@@ -171,6 +171,13 @@ fun DashboardScreen(
                     com.example.mistreal_mini.ui.components.ThinkingTreeIcon(size = 28.dp)
                 },
                 actions = {
+                    // Replaces the full-width "Celestial Intelligence Dashboard"
+                    // card that used to sit in the feed itself, taking real
+                    // scroll space for what was just a link every time Intel
+                    // was open.
+                    IconButton(onClick = { showFullSolarSystem = true }) {
+                        Icon(Icons.Default.NightsStay, "Celestial Intelligence", tint = MaterialTheme.colorScheme.primary)
+                    }
                     IconButton(onClick = { showLiveCamerasDialog = true }) {
                         Icon(Icons.Default.Public, "World Cams", tint = MaterialTheme.colorScheme.primary)
                     }

@@ -413,18 +413,12 @@ fun ChatScreen(
             )
         },
         bottomBar = {
+            // Nav row moved below the input bar (was above it) -- the input
+            // sits directly under the chat content either way, but the 5
+            // destination icons now anchor the very bottom of the screen
+            // like a standard bottom nav bar, instead of sitting sandwiched
+            // between the messages and the input.
             Column {
-                com.example.mistreal_mini.ui.chat.components.InstagramStyleBottomBar(
-                    selectedTab = 4,
-                    onTabSelected = { tab ->
-                        when (tab) {
-                            0 -> onOpenGames()
-                            1 -> onOpenMarket()
-                            2 -> onOpenReels()
-                            3 -> onOpenWatchHub()
-                        }
-                    }
-                )
                 if (!showInsightPopup) {
                     if (isRecording || recordedFile != null) {
                         VoiceRecordingBar(
@@ -527,6 +521,17 @@ fun ChatScreen(
                 )
             }
         }
+        com.example.mistreal_mini.ui.chat.components.InstagramStyleBottomBar(
+            selectedTab = 4,
+            onTabSelected = { tab ->
+                when (tab) {
+                    0 -> onOpenGames()
+                    1 -> onOpenMarket()
+                    2 -> onOpenReels()
+                    3 -> onOpenWatchHub()
+                }
+            }
+        )
     }
         }
     ) { padding ->
