@@ -472,7 +472,7 @@ private fun MediaBroadcastOverlay(
     sessionId: String,
     viewerCount: Int,
     hasRecording: Boolean,
-    saveState: String,
+    saveState: String?,
     onSave: () -> Unit,
     onStop: () -> Unit
 ) {
