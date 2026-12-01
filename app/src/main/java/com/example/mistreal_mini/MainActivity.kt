@@ -424,6 +424,7 @@ class MainActivity : FragmentActivity() {
                                 onMyProfileClick = {
                                     navController.navigate(Routes.ownerProfile(deviceIdProvider.deviceId))
                                 },
+                                onHealthClick = { navController.navigate(Routes.HEALTH_HUB) },
                                 onAuthorProfileClick = { authorDeviceId ->
                                     navController.navigate(Routes.ownerProfile(authorDeviceId))
                                 },
@@ -571,6 +572,12 @@ class MainActivity : FragmentActivity() {
                         }
                         composable(Routes.HEART_RATE) {
                             com.example.mistreal_mini.ui.health.HeartRateScreen(onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.HEALTH_HUB) {
+                            com.example.mistreal_mini.ui.health.HealthHubScreen(
+                                onBack = { navController.popBackStack() },
+                                onHeartRateClick = { navController.navigate(Routes.HEART_RATE) }
+                            )
                         }
                         composable(
                             Routes.GAME_PLAY_TEMPLATE,

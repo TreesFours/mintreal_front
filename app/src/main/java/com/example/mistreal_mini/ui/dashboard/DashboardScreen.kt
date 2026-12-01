@@ -50,6 +50,7 @@ fun DashboardScreen(
     startTab: String? = null,
     onDmClick: () -> Unit = {},
     onMyProfileClick: () -> Unit = {},
+    onHealthClick: () -> Unit = {},
     onAuthorProfileClick: (String) -> Unit = {},
     onOpenAiRender: () -> Unit = {},
     onAdvertiseClick: () -> Unit = {},
@@ -177,6 +178,13 @@ fun DashboardScreen(
                     // was open.
                     IconButton(onClick = { showFullSolarSystem = true }) {
                         Icon(Icons.Default.NightsStay, "Celestial Intelligence", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    // One entry point for every camera-based health tool
+                    // (heart rate shipped; posture + skin timeline next) --
+                    // placed right next to Celestial since they're both
+                    // "quick lookup" tools, not something buried in Settings.
+                    IconButton(onClick = onHealthClick) {
+                        Icon(Icons.Default.Favorite, "Health Tools", tint = Color(0xFFE53935))
                     }
                     IconButton(onClick = { showLiveCamerasDialog = true }) {
                         Icon(Icons.Default.Public, "World Cams", tint = MaterialTheme.colorScheme.primary)
