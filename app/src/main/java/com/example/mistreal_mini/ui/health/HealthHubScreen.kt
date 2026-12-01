@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
  * (their own screen, reached from here) rather than each needing a new
  * top-bar icon of its own.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HealthHubScreen(
     onBack: () -> Unit,

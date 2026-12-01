@@ -8,6 +8,13 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -37,6 +44,7 @@ import kotlin.coroutines.resume
  * actual technique (photoplethysmography via the flash + rear lens). Not a
  * medical device; the disclaimer here is load-bearing, not decoration.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HeartRateScreen(
     onBack: () -> Unit,
@@ -203,9 +211,9 @@ private fun rememberInfiniteTransitionScale(animated: Boolean): State<Float> {
     return transition.animateFloat(
         initialValue = 1f,
         targetValue = if (animated) 1.25f else 1f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        animationSpec = infiniteRepeatable(
+            animation = tween(600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
         ),
         label = "pulse-scale"
     )

@@ -1,7 +1,9 @@
 package com.example.mistreal_mini.ui.market
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -21,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -145,13 +148,13 @@ fun MarketScreen(
                 )
             }
 
-            // --- Ticker bands (Endless Auto-Scrolling Marquee) ---
-            // Tapping any chip opens the real chart popup below — this used
-            // to be an always-visible inline card that didn't actually draw
-            // a chart at all (just text claiming one existed).
-            item { MarqueeTickerRow(label = "CRYPTO", quotes = tickerBands["crypto"].orEmpty(), onSelect = { viewModel.selectTicker(it.symbol, it.assetClass ?: "crypto") }) }
-            item { MarqueeTickerRow(label = "FOREX", quotes = tickerBands["forex"].orEmpty(), onSelect = { viewModel.selectTicker(it.symbol, it.assetClass ?: "forex") }) }
-            item { MarqueeTickerRow(label = "TICKERS & COMMODITIES", quotes = tickerBands["tickers"].orEmpty(), onSelect = { viewModel.selectTicker(it.symbol, it.assetClass ?: "commodity") }) }
+            // --- Ticker bands: three glass ribbons, staggered into a
+            // staircase and scrolling in alternating directions so they
+            // read as one continuous rolling motif, not three identical
+            // rows. Tapping any chip opens the real chart popup below.
+            item { TickerRibbon(label = "CRYPTO", quotes = tickerBands["crypto"].orEmpty(), step = 0, onSelect = { viewModel.selectTicker(it.symbol, it.assetClass ?: "crypto") }) }
+            item { TickerRibbon(label = "FOREX", quotes = tickerBands["forex"].orEmpty(), step = 1, onSelect = { viewModel.selectTicker(it.symbol, it.assetClass ?: "forex") }) }
+            item { TickerRibbon(label = "TICKERS & COMMODITIES", quotes = tickerBands["tickers"].orEmpty(), step = 2, onSelect = { viewModel.selectTicker(it.symbol, it.assetClass ?: "commodity") }) }
 
             // --- Ticker search — finds any symbol beyond the three fixed
             // bands above, quoted/charted on-demand (see MarketViewModel.
@@ -669,7 +672,8 @@ private fun TickerChartDialog(
 }
 
 /**
- * Same auto-scroll mechanism as MarqueeTickerRow below, different content —
+ * Same looped-list auto-scroll idea as the ticker ribbons below, different
+ * content —
  * kept as its own composable rather than generified over both, since a
  * flash-ad card (image/title/price/owner) and a ticker chip (symbol/price/
  * change%) don't share enough shape to be worth forcing into one type.
@@ -726,29 +730,97 @@ private fun FlashAdChip(ad: com.example.mistreal_mini.data.api.FlashAdvert, onCl
     }
 }
 
+/**
+ * Three ticker bands rendered as glass "ribbons," not plain labeled lists:
+ * a pill-shaped frosted strip per asset class, each staggered a step
+ * further right than the last (a staircase layout via `step`) and scrolling
+ * in alternating directions so the three together read as one continuous
+ * rolling motif instead of three identical rows doing the same thing.
+ *
+ * Scroll is continuous frame-by-frame `scrollBy`, not the old
+ * jump-to-next-item `animateScrollToItem` every 2.2s -- that visibly
+ * snapped on every tick; this actually rolls. The looped list is scrolled
+ * to its middle copy on first composition so motion can run in either
+ * direction without ever touching index 0, and is snapped back by exactly
+ * one copy's width whenever it drifts into the first or last copy --
+ * invisible since every copy is identical.
+ */
 @Composable
-private fun MarqueeTickerRow(label: String, quotes: List<MarketQuote>, onSelect: (MarketQuote) -> Unit) {
+private fun TickerRibbon(label: String, quotes: List<MarketQuote>, step: Int, onSelect: (MarketQuote) -> Unit) {
     if (quotes.isEmpty()) return
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val endlessQuotes = remember(quotes) { quotes + quotes + quotes }
+    val loopedQuotes = remember(quotes) { quotes + quotes + quotes }
+    val direction = if (step % 2 == 0) 1f else -1f
+    val backgroundColor = MaterialTheme.colorScheme.background
 
     LaunchedEffect(quotes) {
+        listState.scrollToItem(quotes.size)
+        var lastFrameNanos = 0L
         while (true) {
-            kotlinx.coroutines.delay(2200)
-            val currentIdx = listState.firstVisibleItemIndex
-            val targetIdx = (currentIdx + 1) % endlessQuotes.size
-            listState.animateScrollToItem(targetIdx)
+            val frameNanos = withFrameNanos { it }
+            if (lastFrameNanos != 0L) {
+                val deltaSeconds = (frameNanos - lastFrameNanos) / 1_000_000_000f
+                listState.scrollBy(34f * direction * deltaSeconds)
+                val index = listState.firstVisibleItemIndex
+                if (index >= quotes.size * 2) {
+                    listState.scrollToItem(index - quotes.size, listState.firstVisibleItemScrollOffset)
+                } else if (index < quotes.size / 2) {
+                    listState.scrollToItem(index + quotes.size, listState.firstVisibleItemScrollOffset)
+                }
+            }
+            lastFrameNanos = frameNanos
         }
     }
 
-    Column(modifier = Modifier.padding(top = 8.dp)) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(horizontal = 16.dp))
-        LazyRow(
-            state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = (16 + step * 18).dp, end = (16 + (2 - step) * 10).dp, top = 10.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.Gray)
+        Spacer(modifier = Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.03f))
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50))
         ) {
-            items(endlessQuotes) { quote -> TickerChip(quote, onClick = { onSelect(quote) }) }
+            LazyRow(
+                state = listState,
+                userScrollEnabled = false,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(loopedQuotes) { quote -> TickerChip(quote, onClick = { onSelect(quote) }) }
+            }
+            // Fades chips at each edge into the ribbon's own background
+            // instead of cutting them off sharply, so they look like
+            // they're rolling in/out rather than clipped. A fixed height
+            // (not fillMaxHeight) because this Box sits inside a
+            // LazyColumn item, which measures with an unbounded max
+            // height -- fillMaxHeight against an unbounded constraint
+            // throws at runtime. Any mismatch against the ribbon's real
+            // height is invisible anyway since the outer Box clips to
+            // its own pill shape.
+            Box(
+                modifier = Modifier
+                    .height(80.dp)
+                    .width(28.dp)
+                    .align(Alignment.CenterStart)
+                    .background(Brush.horizontalGradient(listOf(backgroundColor, Color.Transparent)))
+            )
+            Box(
+                modifier = Modifier
+                    .height(80.dp)
+                    .width(28.dp)
+                    .align(Alignment.CenterEnd)
+                    .background(Brush.horizontalGradient(listOf(Color.Transparent, backgroundColor)))
+            )
         }
     }
 }
