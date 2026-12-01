@@ -545,10 +545,22 @@ class MainActivity : FragmentActivity() {
                             )
                         }
                         composable(Routes.GAMES) {
+                            val gamesContext = androidx.compose.ui.platform.LocalContext.current
                             com.example.mistreal_mini.ui.games.GamesListScreen(
                                 onBack = { navController.popBackStack() },
                                 onPlayGame = { game ->
-                                    navController.navigate(Routes.gamePlay(game.title, game.playUrl))
+                                    // Play Store's own listing page doesn't render/function
+                                    // well embedded in a WebView (it just shows an "open in
+                                    // the app" interstitial) -- hand these off to the real
+                                    // Play Store app (or a browser, if it's not installed)
+                                    // via a system intent instead of our in-app game player.
+                                    if (game.playUrl.startsWith("https://play.google.com/store/apps/")) {
+                                        gamesContext.startActivity(
+                                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(game.playUrl))
+                                        )
+                                    } else {
+                                        navController.navigate(Routes.gamePlay(game.title, game.playUrl))
+                                    }
                                 },
                                 onOpenMarket = { navController.navigate(Routes.MARKET) },
                                 onOpenReels = { navController.navigate(Routes.dashboard("reels")) },
