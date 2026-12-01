@@ -39,6 +39,7 @@ object Routes {
     const val BUSINESS_ADVERTISE = "business_advertise"
     const val BUSINESS_ADS_TEMPLATE = "business_ads/{businessId}?connectedAdPlatforms={connectedAdPlatforms}"
     const val GAMES = "games"
+    const val HEART_RATE = "heart_rate"
     const val LIBRARY_SEARCH = "library_search"
     const val BROWSER_TEMPLATE = "browser?url={url}"
     const val BROWSER_SETTINGS = "browser_settings"

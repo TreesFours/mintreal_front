@@ -486,6 +486,7 @@ class MainActivity : FragmentActivity() {
                                 onBrowserSettingsClick = { navController.navigate(Routes.BROWSER_SETTINGS) },
                                 onMarketClick = { navController.navigate(Routes.MARKET) },
                                 onGamesClick = { navController.navigate(Routes.GAMES) },
+                                onHeartRateClick = { navController.navigate(Routes.HEART_RATE) },
                                 onEmailClick = { navController.navigate(Routes.EMAIL) },
                                 onPendingReviewsClick = { navController.navigate(Routes.PENDING_REVIEWS) },
                                 onMyProfileClick = {
@@ -567,6 +568,9 @@ class MainActivity : FragmentActivity() {
                                 onOpenWatchHub = { navController.navigate(Routes.watchHost()) },
                                 onOpenChat = { navController.navigate(Routes.chat()) }
                             )
+                        }
+                        composable(Routes.HEART_RATE) {
+                            com.example.mistreal_mini.ui.health.HeartRateScreen(onBack = { navController.popBackStack() })
                         }
                         composable(
                             Routes.GAME_PLAY_TEMPLATE,

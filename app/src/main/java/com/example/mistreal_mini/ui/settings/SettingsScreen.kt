@@ -56,6 +56,7 @@ fun SettingsScreen(
     onBrowserSettingsClick: () -> Unit = {},
     onMarketClick: () -> Unit = {},
     onGamesClick: () -> Unit = {},
+    onHeartRateClick: () -> Unit = {},
     onEmailClick: () -> Unit = {},
     onPendingReviewsClick: () -> Unit = {},
     onMyProfileClick: () -> Unit = {},
@@ -989,6 +990,23 @@ fun SettingsScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text("LAUNCH GAME CENTER", fontWeight = FontWeight.Bold)
                             }
+                        }
+                    }
+
+                    // --- SECTION 4b-1d: HEALTH ---
+                    // First of a planned set of camera-based health tools
+                    // (heart rate shipped; posture check and a skin-photo
+                    // timeline are next) -- none of these are a medical
+                    // device, each screen says so directly, not just here.
+                    SettingsSection(title = "HEALTH", icon = Icons.Default.Favorite) {
+                        Button(
+                            onClick = onHeartRateClick,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Icon(Icons.Default.Favorite, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("MEASURE HEART RATE", fontWeight = FontWeight.Bold)
                         }
                     }
 
