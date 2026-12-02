@@ -87,8 +87,22 @@ fun WatchHostScreen(
         }
     }
 
-    val mediaFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    // GetContent() only accepts a single MIME type -- "video/*,image/*" was
+    // never valid and left the picker either matching nothing or returning
+    // no usable result, so selectedMediaUri stayed null and the broadcast
+    // silently fell back to plain screen capture (reported as "only one
+    // option: share screenshot"). OpenDocument() takes a real
+    // array of MIME types, and separately grants a *persistable* read
+    // permission -- needed here since WatchHostService keeps reading this
+    // Uri for the lifetime of the broadcast, not just the instant it's picked.
+    val mediaFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // Some providers don't support persistable grants -- the
+                // immediate read still works for this broadcast session.
+            }
             selectedMediaUri = uri
             selectedMediaIsVideo = context.contentResolver.getType(uri)?.startsWith("video") != false
             android.widget.Toast.makeText(context, "Selected broadcast media: $uri", android.widget.Toast.LENGTH_SHORT).show()
@@ -169,7 +183,7 @@ fun WatchHostScreen(
                         selected = selectedMediaMode == "media",
                         onClick = {
                             selectedMediaMode = "media"
-                            mediaFilePicker.launch("video/*,image/*")
+                            mediaFilePicker.launch(arrayOf("video/*", "image/*"))
                         },
                         label = { Text("Video/Photo", fontSize = 12.sp) },
                         leadingIcon = { Icon(Icons.Default.Movie, null, modifier = Modifier.size(16.dp)) }

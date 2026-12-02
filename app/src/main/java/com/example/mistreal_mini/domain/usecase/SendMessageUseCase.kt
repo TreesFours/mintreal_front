@@ -15,6 +15,30 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 
+// Direct media-generation providers (mirrors the backend's own provider-id
+// constants in aiService.ts) -- these treat `prompt` as a literal generation
+// instruction, not a conversational message. Confirmed live as the real
+// root cause of "ask for a man, get a girl" from Pollinations: every prompt
+// through the normal path below gets wrapped in thousands of characters of
+// persona/system-instruction boilerplate (RESEARCH_AUDIT, SAFETY_BASELINE,
+// etc.) with the user's actual words appended at the very end, so an image
+// model sees a prompt dominated by irrelevant text and falls back to its own
+// default bias instead of the diluted request. isArchitecturalRender already
+// had this exact bypass for one provider; the same dilution applies equally
+// to every other direct media-generation provider.
+// Deliberately excludes "byok-video-edit" -- that provider requires a video
+// attachment (backend rejects it with "Attach a video to edit" otherwise),
+// and this bypass block below only forwards `images`, not `video` --
+// routing it through here would silently drop the attachment instead of
+// fixing anything. Not in scope for this fix anyway (edit prompts aren't
+// the reported bug); if it also needs this bypass later, the block below
+// needs to forward videoUri too, not just add the id to this set.
+private val MEDIA_GENERATION_PROVIDER_IDS = setOf(
+    "pollinations", "huggingface", "huggingface-video",
+    "imagen-3.0-generate-002", "veo-3.1-generate-preview", "veo-2.0-generate-001",
+    "gemini-2.5-flash-image"
+)
+
 class SendMessageUseCase @Inject constructor(
     private val repository: AiRepository,
     private val infoRepository: InfoRepository,
@@ -45,7 +69,7 @@ class SendMessageUseCase @Inject constructor(
         confirmArchRender: Boolean = false,
         archUnderstanding: String? = null
     ): Resource<ChatResponse> {
-        if (isArchitecturalRender) {
+        if (isArchitecturalRender || provider in MEDIA_GENERATION_PROVIDER_IDS) {
             val imageParts = imageUris?.mapIndexedNotNull { _, uri -> FileUtil.uriToMultipart(context, uri, "images") }
             return repository.sendMessage(
                 prompt = prompt,

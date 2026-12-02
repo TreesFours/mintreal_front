@@ -59,8 +59,31 @@ fun CamerasTabView(
                 CircularProgressIndicator()
             }
         } else if (cameras.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No live cameras yet — be the first to submit one.", color = Color.Gray)
+            Column(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    Icons.Default.Place,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.4f),
+                    modifier = Modifier.size(40.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    "No live cameras yet",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    "Be the first to submit one below — it goes through a quick review before it shows up here.",
+                    color = Color.White.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
             }
         } else {
             val pagerState = rememberPagerState(pageCount = { cameras.size })
@@ -77,10 +100,13 @@ fun CamerasTabView(
         // The dialog hosting this screen already renders its own back
         // button + "WORLD CAMS" title above this Box, so only the one
         // action unique to this screen — submitting a new camera — floats
-        // here, not a second redundant title row.
+        // here, not a second redundant title row. Bottom-anchored (was
+        // top-right), both to read as the screen's main CTA when the feed
+        // is empty and to stay clear of the per-page title/location overlay
+        // in CameraPage, which already occupies the bottom-left.
         Button(
             onClick = { showSubmitDialog = true },
-            modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).navigationBarsPadding()
         ) {
             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(4.dp))
