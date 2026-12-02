@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -32,16 +31,18 @@ import com.example.mistreal_mini.data.api.NovelSearchResult
  * Searchable ebook archive against OpenLibrary's full catalog — distinct
  * from the small daily-pick "novels" row the Intelligence feed shows
  * passively. Opening a result resolves lazily to an Archive.org scan when
- * one exists, else the OpenLibrary catalog page, via Chrome Custom Tabs
- * (same pattern every other article link in this app already uses).
+ * one exists, else the OpenLibrary catalog page, via the app's own in-app
+ * browser (was Chrome Custom Tabs, which escapes the app's UI entirely —
+ * wrong pattern to copy here, this feature needs Routes.browser(url) like
+ * every other in-app-browser call site).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NovelSearchScreen(
     onBack: () -> Unit,
+    onOpenBrowser: (String) -> Unit,
     viewModel: NovelSearchViewModel = hiltViewModel()
 ) {
-    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
     val results by viewModel.results.collectAsState()
@@ -50,8 +51,7 @@ fun NovelSearchScreen(
 
     LaunchedEffect(openedUrl) {
         openedUrl?.let { url ->
-            androidx.browser.customtabs.CustomTabsIntent.Builder().build()
-                .launchUrl(context, android.net.Uri.parse(url))
+            onOpenBrowser(url)
             viewModel.consumeOpenedUrl()
         }
     }

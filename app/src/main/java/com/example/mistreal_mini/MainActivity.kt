@@ -457,7 +457,8 @@ class MainActivity : FragmentActivity() {
                         }
                         composable(Routes.LIBRARY_SEARCH) {
                             com.example.mistreal_mini.ui.novels.NovelSearchScreen(
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) }
                             )
                         }
                         composable(
