@@ -23,9 +23,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.mistreal_mini.data.api.MarketAlert
 import com.example.mistreal_mini.data.local.entity.ScribeNoteEntity
 import com.example.mistreal_mini.data.model.ChatMessage
 import com.example.mistreal_mini.ui.chat.ChatViewModel
+import com.example.mistreal_mini.ui.market.MarketViewModel
 import com.example.mistreal_mini.ui.records.components.ScribeDetailPopup
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -34,13 +36,17 @@ fun RecordsScreen(
     onBack: () -> Unit,
     onTrendClick: (String) -> Unit = {},
     chatViewModel: ChatViewModel = hiltViewModel(),
-    scribeViewModel: ScribeViewModel = hiltViewModel()
+    scribeViewModel: ScribeViewModel = hiltViewModel(),
+    marketViewModel: MarketViewModel = hiltViewModel()
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("History", "Scribe Notes")
+    val tabs = listOf("History", "Scribe Notes", "Market Alerts")
 
     val uniqueTrends = chatViewModel.uniqueTrends
     val scribeNotes by scribeViewModel.scribeNotes.collectAsStateWithLifecycle()
+    val triggeredAlerts by marketViewModel.triggeredAlerts.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) { marketViewModel.fetchTriggeredAlerts() }
 
     var selectedScribeNote by remember { mutableStateOf<ScribeNoteEntity?>(null) }
 
@@ -67,20 +73,20 @@ fun RecordsScreen(
                 }
             }
 
-            if (selectedTab == 0) {
-                RecordList(
+            when (selectedTab) {
+                0 -> RecordList(
                     trends = uniqueTrends,
                     pinnedTitles = chatViewModel.pinnedTrendTitles,
                     onTrendClick = onTrendClick,
                     onDeleteTrend = { chatViewModel.deleteTrend(it) },
                     onTogglePin = { chatViewModel.toggleTrendPinned(it) }
                 )
-            } else {
-                ScribeNoteList(
+                1 -> ScribeNoteList(
                     notes = scribeNotes,
                     onNoteClick = { selectedScribeNote = it },
                     onDeleteNote = { scribeViewModel.deleteNote(it) }
                 )
+                else -> MarketAlertHistoryList(alerts = triggeredAlerts)
             }
         }
 
@@ -209,6 +215,57 @@ fun ScribeNoteList(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 4.dp)
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// This data was already persisted (MarketAlert rows keep triggeredAt/
+// triggeredPrice permanently, never deleted on fire — only an explicit
+// user delete removes one) and already queryable via getAlerts(); the only
+// thing missing was a place to see it as "history" outside Settings' own
+// alert-management list, which only shows an alert's current status, not a
+// browsable past-triggers view.
+@Composable
+fun MarketAlertHistoryList(alerts: List<MarketAlert>) {
+    if (alerts.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No alerts have triggered yet", color = Color.Gray)
+        }
+    } else {
+        LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            items(alerts, key = { it.id }) { alert ->
+                val isUp = alert.direction.lowercase() == "above"
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    )
+                ) {
+                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            if (isUp) Icons.Default.TrendingUp else Icons.Default.TrendingDown,
+                            null,
+                            tint = if (isUp) Color(0xFF4CAF50) else Color.Red,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "${alert.symbol} went ${alert.direction} ${alert.targetPrice}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            val triggeredText = alert.triggeredPrice?.let { "Triggered at $it" } ?: "Triggered"
+                            Text(
+                                "$triggeredText${alert.triggeredAt?.let { " · ${it.take(10)}" } ?: ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.Gray
+                            )
+                        }
                     }
                 }
             }

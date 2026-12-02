@@ -537,6 +537,7 @@ class MainActivity : FragmentActivity() {
                                 onMyProfileClick = {
                                     navController.navigate(Routes.ownerProfile(deviceIdProvider.deviceId))
                                 },
+                                onOpenHistory = { navController.navigate(Routes.ARCHIVE) },
                                 onViewOwnerProfile = { ownerDeviceId, ownerName, ownerPhotoUrl, businessId ->
                                     navController.navigate(Routes.ownerProfile(deviceId = ownerDeviceId, ownerName = ownerName, ownerPhotoUrl = ownerPhotoUrl, businessId = businessId))
                                 },

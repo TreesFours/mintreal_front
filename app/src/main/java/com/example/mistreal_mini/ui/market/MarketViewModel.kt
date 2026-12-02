@@ -103,6 +103,24 @@ class MarketViewModel @Inject constructor(
     private val _showMovingAverage = MutableStateFlow(false)
     val showMovingAverage: StateFlow<Boolean> = _showMovingAverage.asStateFlow()
 
+    // Triggered price alerts the user previously set (MarketAlertsSection in
+    // Settings is where they're created) -- the data was already persisted
+    // and queryable via the same getAlerts() SettingsViewModel uses, just
+    // never surfaced as "history" anywhere outside Settings. Feeds the new
+    // "Market Alerts" tab in RecordsScreen.
+    private val _triggeredAlerts = MutableStateFlow<List<com.example.mistreal_mini.data.api.MarketAlert>>(emptyList())
+    val triggeredAlerts: StateFlow<List<com.example.mistreal_mini.data.api.MarketAlert>> = _triggeredAlerts.asStateFlow()
+
+    fun fetchTriggeredAlerts() {
+        viewModelScope.launch {
+            val result = marketRepository.getAlerts()
+            _triggeredAlerts.value = (result as? Resource.Success)?.data
+                ?.filter { it.triggeredAt != null }
+                ?.sortedByDescending { it.triggeredAt }
+                ?: emptyList()
+        }
+    }
+
     private val _showFibonacci = MutableStateFlow(false)
     val showFibonacci: StateFlow<Boolean> = _showFibonacci.asStateFlow()
 

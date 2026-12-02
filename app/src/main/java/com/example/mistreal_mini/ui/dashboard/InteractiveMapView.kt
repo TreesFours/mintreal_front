@@ -151,6 +151,12 @@ fun InteractiveMapView(
     var selectedNavTab by remember { mutableIntStateOf(0) }
     var isHudExpanded by remember { mutableStateOf(false) }
     var isTopBarVisible by remember { mutableStateOf(true) }
+    // True full-screen: escapes Dashboard's own TopAppBar/TabRow chrome via a
+    // platform-width-free Dialog, not just this panel's internal HUD/top-bar
+    // toggle above (isTopBarVisible) -- that only hides this panel's own
+    // overlay controls, the map was still boxed into the ~98%/95% floating
+    // card below even with those hidden.
+    var isFullScreen by remember { mutableStateOf(false) }
     var isSatelliteOn by remember { mutableStateOf(false) }
     var isMapReady by remember { mutableStateOf(false) }
     var isComputingRoute by remember { mutableStateOf(false) }
@@ -359,9 +365,17 @@ fun InteractiveMapView(
         animationSpec = tween(400, easing = FastOutSlowInEasing), label = "hud_height"
     )
 
+    // Factored into a local composable so the exact same tree can be placed
+    // either inline (the usual ~98%/95% floating card) or inside a
+    // platform-width-free Dialog for true full screen, without duplicating
+    // the several-hundred-line body for each case. All the state this body
+    // reads/writes is declared above in InteractiveMapView's own scope, so
+    // it stays correctly shared regardless of which branch below invokes it.
+    @Composable
+    fun MapCard() {
     Card(
-        modifier = Modifier.fillMaxWidth(0.98f).fillMaxHeight(0.95f),
-        shape = RoundedCornerShape(24.dp),
+        modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.98f).fillMaxHeight(0.95f),
+        shape = if (isFullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 24.dp)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -679,6 +693,22 @@ fun InteractiveMapView(
                         }
                     }
 
+                    // Was stuck at ~98%/95% of the tab's content area no matter
+                    // what (even with the HUD/top-bar hidden above) -- this
+                    // escapes the Dashboard's own TopAppBar/TabRow too, via the
+                    // isFullScreen Dialog this composable now supports.
+                    FloatingActionButton(
+                        onClick = { isFullScreen = !isFullScreen },
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 64.dp).size(48.dp)
+                    ) {
+                        Icon(
+                            if (isFullScreen) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+                            if (isFullScreen) "Exit Full Screen" else "Full Screen",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
                     if (dashboardViewModel.compassSupported.value) {
                         Column(
                             modifier = Modifier.align(Alignment.TopEnd)
@@ -980,6 +1010,21 @@ fun InteractiveMapView(
                 )
             }
         }
+    }
+    } // end MapCard
+
+    if (isFullScreen) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { isFullScreen = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                dismissOnBackPress = true
+            )
+        ) {
+            MapCard()
+        }
+    } else {
+        MapCard()
     }
 }
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
@@ -58,6 +59,11 @@ fun MarketScreen(
     onViewBusinessDetail: (RemoteBusiness) -> Unit,
     // Confirmed gap: this screen previously had no profile button at all.
     onMyProfileClick: () -> Unit = {},
+    // Market had no way to reach saved chart analyses / triggered price
+    // alerts, even though both were already persisted -- RecordsScreen
+    // (Routes.ARCHIVE) already shows this for Intelligence, just needed an
+    // entry point here too (see its new "Market Alerts" tab).
+    onOpenHistory: () -> Unit = {},
     // An advert's card always deep-links to the POSTING business's owner
     // profile — never a personal profile — matching the original vision
     // exactly and reusing the same Routes.ownerProfile(...) builder
@@ -116,6 +122,9 @@ fun MarketScreen(
                 title = { Text("Market Hub") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
                 actions = {
+                    IconButton(onClick = onOpenHistory) {
+                        Icon(Icons.Default.History, contentDescription = "History")
+                    }
                     IconButton(onClick = onMyProfileClick) {
                         Icon(Icons.Default.Person, contentDescription = "My Profile")
                     }
