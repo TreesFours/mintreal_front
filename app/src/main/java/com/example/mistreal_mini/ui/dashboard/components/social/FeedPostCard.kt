@@ -149,10 +149,31 @@ private fun BoxScope.MediaPostBody(
 
     if (post.platform.lowercase() == "youtube" || youtubeId != null) {
         if (!youtubeId.isNullOrBlank()) {
-            com.example.mistreal_mini.ui.util.YoutubePlayerWebView(
-                videoId = youtubeId,
-                modifier = Modifier.fillMaxSize()
-            )
+            // Was composed unconditionally regardless of isActive, unlike
+            // FeedVideoPlayer below -- every neighboring page a HorizontalPager
+            // pre-composes for smooth scrolling got its own live WebView
+            // loading and autoplaying off-screen, and every swipe destroyed
+            // and recreated the WebView from scratch (full iframe reload, no
+            // state retention) with no loading/error UI in between. That's
+            // the likely cause of "sometimes doesn't show" -- gate it the
+            // same way CamerasTabView.kt already does for its own players:
+            // only the page the pager has actually settled on gets a real
+            // WebView instance.
+            if (isActive) {
+                com.example.mistreal_mini.ui.util.YoutubePlayerWebView(
+                    videoId = youtubeId,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (!post.imageUrl.isNullOrEmpty()) {
+                AsyncImage(
+                    model = post.imageUrl,
+                    contentDescription = post.content,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Box(Modifier.fillMaxSize().background(Color.Black))
+            }
         } else if (!post.imageUrl.isNullOrEmpty()) {
             AsyncImage(
                 model = post.imageUrl,
