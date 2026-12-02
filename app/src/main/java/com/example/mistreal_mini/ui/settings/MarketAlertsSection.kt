@@ -219,7 +219,11 @@ fun MarketAlertsSection(viewModel: SettingsViewModel) {
                             CircularProgressIndicator()
                         }
                     } else {
-                        CandlestickChart(candles = windowedCandles, showMovingAverage = showMovingAverage)
+                        // CandlestickChart no longer bakes in a default height
+                        // (MarketScreen's dialog needs to size it flexibly for
+                        // a full-screen layout) -- specify it explicitly here
+                        // to keep this dialog's existing compact look.
+                        CandlestickChart(candles = windowedCandles, modifier = Modifier.height(180.dp), showMovingAverage = showMovingAverage)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

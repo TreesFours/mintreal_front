@@ -124,6 +124,12 @@ class MarketViewModel @Inject constructor(
     private val _showFibonacci = MutableStateFlow(false)
     val showFibonacci: StateFlow<Boolean> = _showFibonacci.asStateFlow()
 
+    // RSI is computed client-side from the same candle series already
+    // fetched for the price chart -- no new API call, same as the moving
+    // average above.
+    private val _showRsi = MutableStateFlow(false)
+    val showRsi: StateFlow<Boolean> = _showRsi.asStateFlow()
+
     // null = showing the daily series (client-side sliced by timeframeDays);
     // non-null = a real intraday re-fetch shown as-is, same split as
     // MarketAlertsSection's existing chart dialog — there's no hourly
@@ -180,6 +186,7 @@ class MarketViewModel @Inject constructor(
         _timeframeDays.value = 180
         _showMovingAverage.value = false
         _showFibonacci.value = false
+        _showRsi.value = false
         viewModelScope.launch {
             _isLoadingChart.value = true
             val result = marketRepository.getCandles(symbol, assetClass, coingeckoId = coingeckoId)
@@ -200,6 +207,10 @@ class MarketViewModel @Inject constructor(
 
     fun toggleFibonacci() {
         _showFibonacci.value = !_showFibonacci.value
+    }
+
+    fun toggleRsi() {
+        _showRsi.value = !_showRsi.value
     }
 
     fun selectTimeframeDays(days: Int) {

@@ -111,6 +111,7 @@ fun MarketScreen(
     val isLoadingChart by viewModel.isLoadingChart.collectAsState()
     val showMovingAverage by viewModel.showMovingAverage.collectAsState()
     val showFibonacci by viewModel.showFibonacci.collectAsState()
+    val showRsi by viewModel.showRsi.collectAsState()
     val intradayInterval by viewModel.intradayInterval.collectAsState()
     val intradayCandles by viewModel.intradayCandles.collectAsState()
     val timeframeDays by viewModel.timeframeDays.collectAsState()
@@ -408,10 +409,12 @@ fun MarketScreen(
             isLoading = isLoadingChart,
             showMovingAverage = showMovingAverage,
             showFibonacci = showFibonacci,
+            showRsi = showRsi,
             chartTheme = chartTheme,
             onThemeChange = { viewModel.setChartTheme(it) },
             onToggleMovingAverage = { viewModel.toggleMovingAverage() },
             onToggleFibonacci = { viewModel.toggleFibonacci() },
+            onToggleRsi = { viewModel.toggleRsi() },
             onSelectTimeframe = { viewModel.selectTimeframeDays(it) },
             onSelectIntraday = { viewModel.selectIntradayInterval(it) },
             onDismiss = { viewModel.closeChartDialog() },
@@ -566,10 +569,12 @@ private fun TickerChartDialog(
     isLoading: Boolean,
     showMovingAverage: Boolean,
     showFibonacci: Boolean,
+    showRsi: Boolean,
     chartTheme: String,
     onThemeChange: (String) -> Unit,
     onToggleMovingAverage: () -> Unit,
     onToggleFibonacci: () -> Unit,
+    onToggleRsi: () -> Unit,
     onSelectTimeframe: (Int) -> Unit,
     onSelectIntraday: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -581,12 +586,16 @@ private fun TickerChartDialog(
     val supportsIntraday = assetClass != "crypto"
     val displayedCandles = if (intradayInterval != null) intradayCandles else dailyCandles.takeLast(timeframeDays)
 
+    // Was fillMaxWidth().padding(16.dp) with a fixed 200dp chart box inside —
+    // candles never used more than a small fraction of the screen no matter
+    // the device. Now genuinely full-screen: the chart itself gets whatever
+    // vertical space is left via weight(1f) below, instead of a hardcoded height.
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         com.example.mistreal_mini.ui.components.GlassPanel(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            shape = RoundedCornerShape(20.dp)
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(0.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.padding(16.dp).fillMaxSize()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -625,7 +634,7 @@ private fun TickerChartDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(200.dp)
+                        .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(
                             when (chartTheme) {
@@ -641,11 +650,19 @@ private fun TickerChartDialog(
                     } else {
                         com.example.mistreal_mini.ui.settings.CandlestickChart(
                             candles = displayedCandles,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxSize(),
                             showMovingAverage = showMovingAverage,
                             showFibonacci = showFibonacci
                         )
                     }
+                }
+
+                if (showRsi && displayedCandles.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    com.example.mistreal_mini.ui.settings.RsiPanel(
+                        candles = displayedCandles,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.3f))
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -653,6 +670,7 @@ private fun TickerChartDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = showMovingAverage, onClick = onToggleMovingAverage, label = { Text("MA 20", fontSize = 10.sp) })
                     FilterChip(selected = showFibonacci, onClick = onToggleFibonacci, label = { Text("Fibonacci", fontSize = 10.sp) })
+                    FilterChip(selected = showRsi, onClick = onToggleRsi, label = { Text("RSI", fontSize = 10.sp) })
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))

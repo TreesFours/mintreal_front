@@ -80,7 +80,6 @@ fun CandlestickChart(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(180.dp)
             .pointerInput(candles) {
                 detectDragGestures(
                     onDragStart = { offset ->
@@ -168,6 +167,90 @@ fun CandlestickChart(
                 strokeWidth = 2f,
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))
             )
+        }
+    }
+}
+
+private const val RSI_PERIOD = 14
+private val RSI_LINE_COLOR = Color(0xFFFFC107)
+private val RSI_OVERBOUGHT_COLOR = Color(0xFFC62828)
+private val RSI_OVERSOLD_COLOR = Color(0xFF2E7D32)
+
+/**
+ * Standard Wilder's RSI (14-period) -- computed client-side from the same
+ * candle series the price chart already has, no new data fetch. Returns
+ * one value per candle, null for the first RSI_PERIOD candles where there
+ * isn't enough history yet to compute a smoothed average.
+ */
+fun computeRsi(candles: List<MarketCandle>): List<Double?> {
+    if (candles.size <= RSI_PERIOD) return List(candles.size) { null }
+
+    val changes = (1 until candles.size).map { candles[it].close - candles[it - 1].close }
+    val result = MutableList<Double?>(candles.size) { null }
+
+    var avgGain = changes.take(RSI_PERIOD).filter { it > 0 }.sum() / RSI_PERIOD
+    // Losses are negative changes -- sum them (sums to <= 0) then negate to
+    // get a positive loss magnitude.
+    var avgLoss = -changes.take(RSI_PERIOD).filter { it < 0 }.sum() / RSI_PERIOD
+
+    fun rsiFrom(gain: Double, loss: Double): Double =
+        if (loss == 0.0) 100.0 else 100.0 - (100.0 / (1.0 + gain / loss))
+
+    result[RSI_PERIOD] = rsiFrom(avgGain, avgLoss)
+
+    for (i in RSI_PERIOD until changes.size) {
+        val change = changes[i]
+        val gain = if (change > 0) change else 0.0
+        val loss = if (change < 0) -change else 0.0
+        avgGain = (avgGain * (RSI_PERIOD - 1) + gain) / RSI_PERIOD
+        avgLoss = (avgLoss * (RSI_PERIOD - 1) + loss) / RSI_PERIOD
+        result[i + 1] = rsiFrom(avgGain, avgLoss)
+    }
+
+    return result
+}
+
+/**
+ * RSI gets its own panel, not an overlay on the price chart -- it's on a
+ * fixed 0-100 scale unrelated to price, so sharing a Y axis with candles
+ * would be meaningless. Fixed height, unlike the now-flexible price chart
+ * above, since 70dp is genuinely enough for a single oscillator line.
+ */
+@Composable
+fun RsiPanel(candles: List<MarketCandle>, modifier: Modifier = Modifier) {
+    val rsiValues = remember(candles) { computeRsi(candles) }
+    val textMeasurer = rememberTextMeasurer()
+
+    Canvas(modifier = modifier.fillMaxWidth().height(70.dp)) {
+        val width = size.width
+        val height = size.height
+        val slot = width / candles.size
+
+        fun yFor(value: Double): Float = height - (value / 100.0 * height).toFloat()
+
+        listOf(30.0 to RSI_OVERSOLD_COLOR, 70.0 to RSI_OVERBOUGHT_COLOR).forEach { (level, color) ->
+            val y = yFor(level)
+            drawLine(
+                color = color.copy(alpha = 0.5f),
+                start = Offset(0f, y),
+                end = Offset(width, y),
+                strokeWidth = 1f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+            )
+        }
+        drawText(
+            textMeasurer = textMeasurer,
+            text = "RSI",
+            topLeft = Offset(4f, 2f),
+            style = TextStyle(color = RSI_LINE_COLOR, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        )
+
+        var previousPoint: Offset? = null
+        rsiValues.forEachIndexed { index, value ->
+            if (value == null) return@forEachIndexed
+            val point = Offset(index * slot + slot / 2f, yFor(value))
+            previousPoint?.let { drawLine(color = RSI_LINE_COLOR, start = it, end = point, strokeWidth = 2f) }
+            previousPoint = point
         }
     }
 }
