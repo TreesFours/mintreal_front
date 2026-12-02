@@ -14,6 +14,7 @@ import com.example.mistreal_mini.data.local.dao.VerifiedFaceDao
 import com.example.mistreal_mini.data.local.dao.business.BusinessDao
 import com.example.mistreal_mini.data.local.dao.PinnedGameDao
 import com.example.mistreal_mini.data.local.dao.DelayedTrendDao
+import com.example.mistreal_mini.data.local.dao.SkinPhotoDao
 import com.example.mistreal_mini.data.local.entity.*
 
 @Database(
@@ -30,9 +31,10 @@ import com.example.mistreal_mini.data.local.entity.*
         BankLinkEntity::class,
         VerifiedFaceEntity::class,
         PinnedGameEntity::class,
-        DelayedTrendEntity::class
+        DelayedTrendEntity::class,
+        SkinPhotoEntity::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = false
 )
 abstract class MistrealDatabase : RoomDatabase() {
@@ -48,4 +50,5 @@ abstract class MistrealDatabase : RoomDatabase() {
     abstract fun verifiedFaceDao(): VerifiedFaceDao
     abstract fun pinnedGameDao(): PinnedGameDao
     abstract fun delayedTrendDao(): DelayedTrendDao
+    abstract fun skinPhotoDao(): SkinPhotoDao
 }

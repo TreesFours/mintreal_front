@@ -127,6 +127,11 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.play.services.mlkit.face.detection)
 
+    // ML Kit Pose Detection -- the bundled (not Play-Services on-demand)
+    // variant, so there's no separate module-download step before Posture
+    // Check can run the first time.
+    implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
+
     // DataStore
     implementation(libs.androidx.datastore.preferences)
 

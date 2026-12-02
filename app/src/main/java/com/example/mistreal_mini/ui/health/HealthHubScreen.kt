@@ -27,7 +27,9 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun HealthHubScreen(
     onBack: () -> Unit,
-    onHeartRateClick: () -> Unit
+    onHeartRateClick: () -> Unit,
+    onPostureCheckClick: () -> Unit,
+    onSkinPhotoTimelineClick: () -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -57,20 +59,18 @@ fun HealthHubScreen(
             Spacer(modifier = Modifier.height(10.dp))
             HealthToolRow(
                 icon = Icons.Default.Straighten,
-                tint = Color.Gray,
+                tint = Color(0xFF42A5F5),
                 title = "Posture Check",
-                subtitle = "Coming soon.",
-                enabled = false,
-                onClick = {}
+                subtitle = "Live camera feedback on shoulder level and forward head posture.",
+                onClick = onPostureCheckClick
             )
             Spacer(modifier = Modifier.height(10.dp))
             HealthToolRow(
                 icon = Icons.Default.PhotoCamera,
-                tint = Color.Gray,
+                tint = Color(0xFFAB47BC),
                 title = "Skin Photo Timeline",
-                subtitle = "Coming soon.",
-                enabled = false,
-                onClick = {}
+                subtitle = "Log a photo of the same spot over time to compare.",
+                onClick = onSkinPhotoTimelineClick
             )
         }
     }

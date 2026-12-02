@@ -112,6 +112,11 @@ object AppModule {
     }
 
     @Provides
+    fun provideSkinPhotoDao(db: MistrealDatabase): com.example.mistreal_mini.data.local.dao.SkinPhotoDao {
+        return db.skinPhotoDao()
+    }
+
+    @Provides
     fun provideBusinessDao(db: MistrealDatabase): com.example.mistreal_mini.data.local.dao.business.BusinessDao {
         return db.businessDao()
     }

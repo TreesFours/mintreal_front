@@ -575,10 +575,18 @@ class MainActivity : FragmentActivity() {
                         composable(Routes.HEART_RATE) {
                             com.example.mistreal_mini.ui.health.HeartRateScreen(onBack = { navController.popBackStack() })
                         }
+                        composable(Routes.POSTURE_CHECK) {
+                            com.example.mistreal_mini.ui.health.PostureCheckScreen(onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.SKIN_PHOTO_TIMELINE) {
+                            com.example.mistreal_mini.ui.health.SkinPhotoTimelineScreen(onBack = { navController.popBackStack() })
+                        }
                         composable(Routes.HEALTH_HUB) {
                             com.example.mistreal_mini.ui.health.HealthHubScreen(
                                 onBack = { navController.popBackStack() },
-                                onHeartRateClick = { navController.navigate(Routes.HEART_RATE) }
+                                onHeartRateClick = { navController.navigate(Routes.HEART_RATE) },
+                                onPostureCheckClick = { navController.navigate(Routes.POSTURE_CHECK) },
+                                onSkinPhotoTimelineClick = { navController.navigate(Routes.SKIN_PHOTO_TIMELINE) }
                             )
                         }
                         composable(
