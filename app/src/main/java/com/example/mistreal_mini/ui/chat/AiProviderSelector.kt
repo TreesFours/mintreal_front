@@ -27,7 +27,17 @@ import kotlinx.coroutines.launch
 // this free OpenRouter model is already this app's own proven fallback
 // (see aiService.ts's OpenRouter cascade) -- real, free, no per-user
 // Gemini billing concern, no live-ranking risk.
-const val DEFAULT_RELIABLE_MODEL_ID = "meta-llama/llama-3.3-70b-instruct:free"
+//
+// Was "meta-llama/llama-3.3-70b-instruct:free" -- confirmed live against
+// OpenRouter's real /api/v1/models (465 total models returned) that this,
+// every other free Llama variant, and deepseek-r1:free have all been fully
+// retired; OpenRouter now only serves the PAID (no ":free" suffix) version
+// of llama-3.3-70b-instruct. This surfaced as a real user-facing failure
+// ("Mission Delayed: ... no longer available on OpenRouter"), not a
+// hypothetical. Picked gemma-4-31b-it:free as the replacement after
+// confirming it's actually live right now -- same live check, same
+// endpoint -- not another guess at a model name.
+const val DEFAULT_RELIABLE_MODEL_ID = "google/gemma-4-31b-it:free"
 
 class AiProviderSelector(
     private val repository: AiRepository,
