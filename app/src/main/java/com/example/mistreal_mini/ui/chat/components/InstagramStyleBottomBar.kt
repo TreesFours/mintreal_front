@@ -32,9 +32,14 @@ fun InstagramStyleBottomBar(
     // enableEdgeToEdge() is on app-wide (MainActivity.kt) — without this,
     // the system navigation bar (gesture pill or 3-button bar) draws right
     // on top of this row's bottom edge on every screen that hosts it.
+    // Flat, not rounded-top — this bar always sits directly below
+    // ChatInputBar's own square-bottomed panel (see this file's own doc
+    // comment above), so rounded top corners here just curved away from
+    // that flat edge and exposed the background behind them at each side,
+    // reading as a visible gap/seam that was never actually empty space.
     GlassPanel(
         modifier = modifier.fillMaxWidth().navigationBarsPadding(),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        shape = RoundedCornerShape(0.dp)
     ) {
         Row(
             modifier = Modifier
