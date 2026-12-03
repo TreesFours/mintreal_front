@@ -89,6 +89,7 @@ fun SettingsScreen(
     var sttEnabled by remember { mutableStateOf(true) }
     var translationLang by remember { mutableStateOf("English") }
     var selectedTheme by remember { mutableStateOf("auto") }
+    var selectedChatInputStyle by remember { mutableStateOf("FLOATING_BAR") }
     var showSocialAuth by remember { mutableStateOf(false) }
 
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
@@ -125,6 +126,7 @@ fun SettingsScreen(
         voiceAutoSendOnRelease = viewModel.isVoiceAutoSendOnRelease()
         translationLang = viewModel.getDefaultTranslationLang()
         selectedTheme = viewModel.getThemeMode()
+        selectedChatInputStyle = viewModel.getChatInputStyle()
         val currentDelay = viewModel.getAutoReplyDelay()
         selectedDelay = when(currentDelay) {
             0 -> "None"
@@ -312,6 +314,45 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.Gray
                         )
+
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Text("Chat Input Box Style", style = MaterialTheme.typography.labelMedium, color = Color.Gray)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        // Applies everywhere ChatInputBar is used -- main AI
+                        // chat, minichat/trend threads, and human-to-human
+                        // social chat -- since they all share this component.
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ThemeCard(
+                                title = "GLASS",
+                                icon = Icons.Default.Window,
+                                isSelected = selectedChatInputStyle == "FLOATING_BAR",
+                                onClick = {
+                                    selectedChatInputStyle = "FLOATING_BAR"
+                                    viewModel.setChatInputStyle("FLOATING_BAR")
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            ThemeCard(
+                                title = "CARPET",
+                                icon = Icons.Default.AutoAwesome,
+                                isSelected = selectedChatInputStyle == "GLASS_CARPET",
+                                onClick = {
+                                    selectedChatInputStyle = "GLASS_CARPET"
+                                    viewModel.setChatInputStyle("GLASS_CARPET")
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            ThemeCard(
+                                title = "MINIMAL",
+                                icon = Icons.Default.HorizontalRule,
+                                isSelected = selectedChatInputStyle == "MINIMAL",
+                                onClick = {
+                                    selectedChatInputStyle = "MINIMAL"
+                                    viewModel.setChatInputStyle("MINIMAL")
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
 
                     // --- SECTION: GOD MODE AI ---

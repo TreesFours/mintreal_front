@@ -438,9 +438,10 @@ fun ChatScreen(
                 ChatInputBar(
                     text = textState,
                     onTextChange = { textState = it },
-                    onSend = { 
+                    inputStyle = viewModel.chatInputStyle.value,
+                    onSend = {
                         viewModel.sendMessage(textState)
-                        textState = "" 
+                        textState = ""
                         focusManager.clearFocus()
                     },
                     onScreenshotClick = { 

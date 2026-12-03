@@ -906,6 +906,7 @@ class SettingsViewModel @Inject constructor(
     suspend fun isErrorNotificationsEnabled() = preferenceManager.isErrorNotificationsEnabled.first()
     suspend fun isVoiceAutoSendOnRelease() = preferenceManager.isVoiceAutoSendOnRelease.first()
     suspend fun getThemeMode() = preferenceManager.themeMode.first()
+    suspend fun getChatInputStyle() = preferenceManager.chatInputStyle.first()
     suspend fun getDefaultTranslationLang() = preferenceManager.defaultTranslationLang.first()
 
     fun setDefaultTranslationLang(lang: String) {
@@ -1002,6 +1003,12 @@ class SettingsViewModel @Inject constructor(
     fun setThemeMode(mode: String) {
         viewModelScope.launch {
             preferenceManager.setThemeMode(mode)
+        }
+    }
+
+    fun setChatInputStyle(style: String) {
+        viewModelScope.launch {
+            preferenceManager.setChatInputStyle(style)
         }
     }
 

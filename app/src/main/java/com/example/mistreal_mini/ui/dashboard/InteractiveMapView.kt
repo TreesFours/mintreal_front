@@ -953,6 +953,7 @@ fun InteractiveMapView(
                             ChatInputBar(
                                 text = chatText,
                                 onTextChange = { chatText = it },
+                                inputStyle = viewModel.chatInputStyle.value,
                                 onSend = {
                                     val contextParts = mutableListOf("Current map focus: $location.")
                                     val prompt = "MAP_CONTEXT:\n${contextParts.joinToString("\n")}\n\nUser question: $chatText"

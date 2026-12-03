@@ -1,8 +1,14 @@
 package com.example.mistreal_mini.ui.chat.components
 
 import android.net.Uri
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -20,8 +26,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -111,10 +120,13 @@ fun ChatInputBar(
 
     val canSend = (text.isNotBlank() || pendingAttachments.isNotEmpty()) && !isLoading
 
-    com.example.mistreal_mini.ui.components.GlassPanel(
-        modifier = Modifier.navigationBarsPadding(),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    ) {
+    // Three selectable looks (ChatInputStyle, previously declared but never
+    // wired to anything -- no call site ever passed a non-default value and
+    // nothing branched on it). The actual content below is identical across
+    // all three; only the background/border treatment wrapping it changes,
+    // factored into InputBarBody so it isn't duplicated three times.
+    @Composable
+    fun InputBarBody() {
     Column(modifier = Modifier.padding(8.dp).fillMaxWidth()) {
         if (replyingTo != null) {
             Row(
@@ -457,6 +469,16 @@ fun ChatInputBar(
                 }
             }
         }
+    } // end InputBarBody
+
+    val panelModifier = Modifier.navigationBarsPadding()
+    when (inputStyle) {
+        ChatInputStyle.GLASS_CARPET -> GlassCarpetInputBackground(modifier = panelModifier) { InputBarBody() }
+        ChatInputStyle.MINIMAL -> MinimalInputBackground(modifier = panelModifier) { InputBarBody() }
+        ChatInputStyle.FLOATING_BAR -> com.example.mistreal_mini.ui.components.GlassPanel(
+            modifier = panelModifier,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) { InputBarBody() }
     }
 
     if (showSceneModeWarning) {
@@ -528,6 +550,64 @@ fun ChatInputBar(
                 previewUri = uri
             }
         )
+    }
+}
+
+/**
+ * MINIMAL: the plainest possible look — flat translucent fill, no border,
+ * no sheen animation, tighter corners. Deliberately cheap to render too
+ * (no infinite-transition sheen running), for anyone who just wants the
+ * bar to get out of the way visually.
+ */
+@Composable
+private fun MinimalInputBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+    ) {
+        content()
+    }
+}
+
+/**
+ * GLASS_CARPET: a warmer, more ornate look than the default FLOATING_BAR —
+ * amber/gold gradient tones and a stronger glowing border instead of the
+ * default's cool white sheen, meant to read as a "floating carpet" rather
+ * than a plain glass bar. Reuses the same sheen-sweep animation technique
+ * as the shared GlassPanel, just with different colors, rather than
+ * touching GlassPanel itself (which every other screen — AR camera, the
+ * bottom nav row, Market's chart dialog — also relies on unchanged).
+ */
+@Composable
+private fun GlassCarpetInputBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val sheen by rememberInfiniteTransition(label = "carpet-sheen").animateFloat(
+        initialValue = -1f,
+        targetValue = 2f,
+        animationSpec = infiniteRepeatable(animation = tween(3600, easing = LinearEasing)),
+        label = "carpet-sheen-offset"
+    )
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(Color(0xFF2A1A05).copy(alpha = 0.55f))
+            .background(Brush.linearGradient(listOf(Color(0xFFFFC46B).copy(alpha = 0.18f), Color(0xFFFF8A3D).copy(alpha = 0.04f))))
+            .drawWithContent {
+                drawContent()
+                val sweepWidth = size.width * 0.7f
+                val x = size.width * sheen
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color.Transparent, Color(0xFFFFD28A).copy(alpha = 0.22f), Color.Transparent),
+                        start = Offset(x - sweepWidth, 0f),
+                        end = Offset(x, size.height)
+                    )
+                )
+            }
+            .border(1.dp, Brush.linearGradient(listOf(Color(0xFFFFC46B).copy(alpha = 0.55f), Color(0xFFFFC46B).copy(alpha = 0.08f))), shape)
+    ) {
+        content()
     }
 }
 

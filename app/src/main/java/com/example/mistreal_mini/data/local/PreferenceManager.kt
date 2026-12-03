@@ -66,6 +66,7 @@ class PreferenceManager @Inject constructor(
     private val COMMUNITY_FEED_PLATFORMS_KEY = androidx.datastore.preferences.core.stringPreferencesKey("community_feed_platforms")
     private val CONVERSATION_COUNTER_KEY = androidx.datastore.preferences.core.intPreferencesKey("conversation_counter")
     private val THEME_MODE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("theme_mode") // "fire", "sand", "auto"
+    private val CHAT_INPUT_STYLE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("chat_input_style") // "FLOATING_BAR", "GLASS_CARPET", "MINIMAL"
     private val LAST_INTERACTION_TIME_KEY = androidx.datastore.preferences.core.longPreferencesKey("last_interaction_time")
     private val DEEP_ANALYSIS_ENABLED_KEY = booleanPreferencesKey("deep_analysis_enabled")
     private val GOD_MODE_ENABLED_KEY = booleanPreferencesKey("god_mode_enabled")
@@ -310,6 +311,14 @@ class PreferenceManager @Inject constructor(
     val themeMode: Flow<String> = context.dataStore.data
         .map { preferences ->
             preferences[THEME_MODE_KEY] ?: "auto"
+        }
+
+    // Applies to ChatInputBar everywhere it's used -- main AI chat, minichat/
+    // trend threads, and human-to-human social chat all share this one
+    // component, so one saved preference covers all of them.
+    val chatInputStyle: Flow<String> = context.dataStore.data
+        .map { preferences ->
+            preferences[CHAT_INPUT_STYLE_KEY] ?: "FLOATING_BAR"
         }
 
     val lastInteractionTime: Flow<Long> = context.dataStore.data
@@ -582,6 +591,12 @@ class PreferenceManager @Inject constructor(
     suspend fun setThemeMode(mode: String) {
         context.dataStore.edit { preferences ->
             preferences[THEME_MODE_KEY] = mode
+        }
+    }
+
+    suspend fun setChatInputStyle(style: String) {
+        context.dataStore.edit { preferences ->
+            preferences[CHAT_INPUT_STYLE_KEY] = style
         }
     }
 

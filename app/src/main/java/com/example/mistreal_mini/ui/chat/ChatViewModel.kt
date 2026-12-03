@@ -125,6 +125,16 @@ class ChatViewModel @Inject constructor(
     private val _currentPersona = mutableStateOf(savedStateHandle.get<String>("currentPersona") ?: "Shadow")
     val currentPersona: State<String> = _currentPersona
 
+    // Backs ChatInputBar's inputStyle param everywhere it's used (main AI
+    // chat, minichat/trend threads, human-to-human social chat) -- one
+    // saved preference, same observeInto pattern as every other setting below.
+    private val _chatInputStyle = mutableStateOf(com.example.mistreal_mini.ui.chat.components.ChatInputStyle.FLOATING_BAR)
+    val chatInputStyle: State<com.example.mistreal_mini.ui.chat.components.ChatInputStyle> = _chatInputStyle
+
+    fun setChatInputStyle(style: com.example.mistreal_mini.ui.chat.components.ChatInputStyle) {
+        viewModelScope.launch { preferenceManager.setChatInputStyle(style.name) }
+    }
+
     // Matches PreferenceManager.aiCustomName's default (now "", not "Shadow
     // AI") — this was the in-memory value for the brief window before
     // observeInto below syncs it from the real stored value.
@@ -426,6 +436,13 @@ class ChatViewModel @Inject constructor(
     }
 
     init {
+        observeInto(
+            preferenceManager.chatInputStyle.map { saved ->
+                runCatching { com.example.mistreal_mini.ui.chat.components.ChatInputStyle.valueOf(saved) }
+                    .getOrDefault(com.example.mistreal_mini.ui.chat.components.ChatInputStyle.FLOATING_BAR)
+            },
+            _chatInputStyle
+        )
         observeInto(preferenceManager.aiPersona, _currentPersona)
         observeInto(preferenceManager.aiCustomName, _aiCustomName)
         observeInto(preferenceManager.aiTagPosition, _aiTagPosition)

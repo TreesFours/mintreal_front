@@ -202,8 +202,9 @@ fun AiInsightPopup(
                 )
             } else {
                 ChatInputBar(
-                    text = textState, 
-                    onTextChange = { textState = it }, 
+                    text = textState,
+                    onTextChange = { textState = it },
+                    inputStyle = viewModel.chatInputStyle.value,
                     onSend = {
                         focusManager.clearFocus()
                         if (textState.lowercase() == "yes send that") {
