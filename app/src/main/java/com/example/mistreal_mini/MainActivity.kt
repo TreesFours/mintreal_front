@@ -524,6 +524,8 @@ class MainActivity : FragmentActivity() {
                                 businessId = backStackEntry.arguments?.getString("businessId")?.let(decode),
                                 onBack = { navController.popBackStack() },
                                 onCallClick = { deviceId -> navController.navigate(Routes.outgoingCall(deviceId)) },
+                                onGoLive = { navController.navigate(Routes.watchHost()) },
+                                onWatchLive = { sessionId -> navController.navigate(Routes.watchViewer(sessionId)) },
                                 onOpenSocialConnections = { navController.navigate(Routes.CONNECTIONS) }
                             )
                         }

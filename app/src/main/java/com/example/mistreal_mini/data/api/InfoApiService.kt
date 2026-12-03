@@ -183,7 +183,8 @@ interface InfoApiService {
     @GET("api/watch/sessions")
     suspend fun getWatchSessions(
         @Query("contextType") contextType: String?,
-        @Query("contextId") contextId: String?
+        @Query("contextId") contextId: String?,
+        @Query("hostDeviceId") hostDeviceId: String? = null
     ): WatchSessionsResponse
 
     @POST("api/business/{businessId}/owner-photo")

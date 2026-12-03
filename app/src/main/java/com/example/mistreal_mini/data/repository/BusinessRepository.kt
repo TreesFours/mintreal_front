@@ -185,6 +185,22 @@ class BusinessRepository @Inject constructor(
     }
 
     /**
+     * Same idea as [getLiveWatchSession] but keyed by device rather than
+     * business — backs OwnerProfileScreen's "WATCH LIVE BROADCAST" button,
+     * which needs to know if a specific person is live right now regardless
+     * of context (standalone/market/meetup), not scoped to one business.
+     */
+    suspend fun getLiveWatchSessionForDevice(deviceId: String): String? {
+        return try {
+            val response = api.getWatchSessions(contextType = null, contextId = null, hostDeviceId = deviceId)
+            response.sessions?.firstOrNull { it.status == "live" }?.id
+        } catch (e: Exception) {
+            Timber.w(e, "BusinessRepository: getLiveWatchSessionForDevice failed for $deviceId")
+            null
+        }
+    }
+
+    /**
      * Previously local-Room-only with no backend route at all — a device
      * other than the owner's had no way to ever see what this business
      * sells. Now uploads the image (same base64 shape as createAdvert, not

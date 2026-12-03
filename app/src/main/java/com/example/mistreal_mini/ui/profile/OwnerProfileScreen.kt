@@ -51,6 +51,13 @@ fun OwnerProfileScreen(
     businessId: String?,
     onBack: () -> Unit,
     onCallClick: (String) -> Unit = {},
+    // Was onCallClick for both roles -- on your own profile that meant
+    // "GO LIVE STREAM NOW" literally called yourself. Now routes to the
+    // real WatchHub broadcast screen; onWatchLive opens the real viewer
+    // once we've confirmed that specific person actually has a live
+    // session right now (see the LaunchedEffect below).
+    onGoLive: () -> Unit = {},
+    onWatchLive: (sessionId: String) -> Unit = {},
     onOpenSocialConnections: () -> Unit = {},
     viewModel: ReviewViewModel = hiltViewModel(),
     needsViewModel: NeedsViewModel = hiltViewModel()
@@ -58,10 +65,15 @@ fun OwnerProfileScreen(
     val context = LocalContext.current
     val reviews by viewModel.reviews.collectAsState()
     val socialStats by viewModel.socialStats.collectAsState()
+    val liveWatchSessionId by viewModel.liveWatchSessionId.collectAsState()
     var showWriteReview by remember { mutableStateOf(false) }
     var expandedReviewId by remember { mutableStateOf<Int?>(null) }
 
     val isOwnProfile = revieweeDeviceId == viewModel.myDeviceId
+
+    LaunchedEffect(revieweeDeviceId) {
+        if (!isOwnProfile) viewModel.checkLiveBroadcast(revieweeDeviceId)
+    }
 
     var currentPhotoUrl by remember { mutableStateOf(ownerPhotoUrl) }
     var occupationText by remember { mutableStateOf("Tactical Specialist") }
@@ -193,14 +205,37 @@ fun OwnerProfileScreen(
             // Live Stream Broadcast Button
             item {
                 Button(
-                    onClick = { onCallClick(revieweeDeviceId) },
+                    onClick = {
+                        if (isOwnProfile) {
+                            onGoLive()
+                        } else {
+                            val sessionId = liveWatchSessionId
+                            if (sessionId != null) {
+                                onWatchLive(sessionId)
+                            } else {
+                                android.widget.Toast.makeText(context, "Not live right now.", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Red),
+                    // Greyed out (not disabled -- still tappable so the toast
+                    // above can explain why) when viewing someone else who
+                    // isn't actually live, instead of implying with a solid
+                    // red "WATCH LIVE BROADCAST" button that something is
+                    // there to watch when nothing is.
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isOwnProfile || liveWatchSessionId != null) Color.Red else Color.Gray
+                    ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Default.CellTower, null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (isOwnProfile) "GO LIVE STREAM NOW" else "WATCH LIVE BROADCAST", fontWeight = FontWeight.Black)
+                    Text(
+                        if (isOwnProfile) "GO LIVE STREAM NOW"
+                        else if (liveWatchSessionId != null) "WATCH LIVE BROADCAST"
+                        else "NOT LIVE RIGHT NOW",
+                        fontWeight = FontWeight.Black
+                    )
                 }
             }
 

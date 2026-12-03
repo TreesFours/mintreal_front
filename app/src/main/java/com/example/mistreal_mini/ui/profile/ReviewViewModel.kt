@@ -11,6 +11,7 @@ import com.example.mistreal_mini.data.api.Review
 import com.example.mistreal_mini.data.api.ReviewThreadMessage
 import com.example.mistreal_mini.data.api.ReviewThreadParticipant
 import com.example.mistreal_mini.data.api.SocialStat
+import com.example.mistreal_mini.data.repository.BusinessRepository
 import com.example.mistreal_mini.data.repository.ReviewRepository
 import com.example.mistreal_mini.util.VoiceRecorder
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,10 +29,22 @@ import javax.inject.Inject
 @HiltViewModel
 class ReviewViewModel @Inject constructor(
     private val repository: ReviewRepository,
+    private val businessRepository: BusinessRepository,
     private val voiceRecorder: VoiceRecorder
 ) : ViewModel() {
 
     val myDeviceId: String get() = repository.myDeviceId()
+
+    // Backs OwnerProfileScreen's "WATCH LIVE BROADCAST" button -- null means
+    // either not checked yet or genuinely not live right now, not an error.
+    private val _liveWatchSessionId = MutableStateFlow<String?>(null)
+    val liveWatchSessionId: StateFlow<String?> = _liveWatchSessionId.asStateFlow()
+
+    fun checkLiveBroadcast(deviceId: String) {
+        viewModelScope.launch {
+            _liveWatchSessionId.value = businessRepository.getLiveWatchSessionForDevice(deviceId)
+        }
+    }
 
     // Voice-review recording — same start/stop/delete/playback shape
     // ChatViewModel already uses for its own voice input, just owned here
