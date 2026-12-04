@@ -374,7 +374,14 @@ fun InteractiveMapView(
     @Composable
     fun MapCard() {
     Card(
-        modifier = if (isFullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.98f).fillMaxHeight(0.95f),
+        // The non-fullscreen case is already correctly inset for free --
+        // it's embedded in Dashboard's own Scaffold, which already handles
+        // system bars. The fullscreen Dialog is its own separate window
+        // that does NOT inherit that, so without systemBarsPadding here,
+        // top controls sit under the status bar/notch and -- the one users
+        // actually noticed -- the bottom HUD's AI chat button sits partly
+        // under the system navigation bar, only in fullscreen mode.
+        modifier = if (isFullScreen) Modifier.fillMaxSize().systemBarsPadding() else Modifier.fillMaxWidth(0.98f).fillMaxHeight(0.95f),
         shape = if (isFullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 24.dp)
     ) {
@@ -1280,8 +1287,14 @@ private fun getMapHtml(): String = """
                     var results = JSON.parse(json);
                     results.forEach(function(r) {
                         var marker = L.marker([r.latitude, r.longitude]).addTo(discoveryLayer);
-                        marker.bindTooltip(r.name, { permanent: true, direction: 'top', className: 'tactical-tooltip' });
-                        var popupContent = "<div style='min-width:140px;'><b>" + r.name + "</b><br><small>" + r.category.toUpperCase() + "</small>" +
+                        // Was raw r.name/r.category injected straight into HTML --
+                        // any real place name containing &, <, or > (e.g. "AT&T",
+                        // "Fish & Chips") rendered broken/cut-off text. escapeHtml
+                        // already existed and was already used correctly in
+                        // renderBusinessPins right below this function, just never
+                        // applied here.
+                        marker.bindTooltip(escapeHtml(r.name), { permanent: true, direction: 'top', className: 'tactical-tooltip' });
+                        var popupContent = "<div style='min-width:140px;'><b>" + escapeHtml(r.name) + "</b><br><small>" + escapeHtml(r.category.toUpperCase()) + "</small>" +
                             "<br><br><button style='background:#00E5FF;color:#000;border:none;padding:5px 10px;border-radius:6px;font-weight:bold;cursor:pointer;width:100%;' onclick='AndroidMap.onRequestRoute(" + r.latitude + "," + r.longitude + ")'>Get Directions</button></div>";
                         marker.bindPopup(popupContent);
                     });

@@ -209,9 +209,15 @@ fun ScanTabView(viewModel: TacticalMapViewModel) {
                 val isSelected = activeCategories.contains(cat)
                 FilterChip(
                     selected = isSelected,
-                    onClick = { 
+                    onClick = {
+                        // Was clearAllDiscoveryData() -- deselecting one
+                        // active category (e.g. "restaurant" while "cafe" is
+                        // also active) wiped every category's results, not
+                        // just this one, so every chip went dark together.
+                        // clearDiscoveryCategory already existed in the
+                        // ViewModel for exactly this, just never wired here.
                         if (isSelected) {
-                            viewModel.clearAllDiscoveryData()
+                            viewModel.clearDiscoveryCategory(cat)
                         } else {
                             viewModel.fetchDiscoveryData(cat)
                         }
