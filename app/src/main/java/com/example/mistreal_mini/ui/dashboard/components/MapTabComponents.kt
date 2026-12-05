@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.mistreal_mini.data.local.entity.SavedIntelEntity
+import com.example.mistreal_mini.ui.dashboard.IntelLogEntry
 import com.example.mistreal_mini.ui.dashboard.TacticalMapViewModel
 
 @Composable
@@ -99,7 +100,12 @@ fun HistoryTabView(viewModel: TacticalMapViewModel) {
 fun IntelTabView(
     viewModel: TacticalMapViewModel,
     savedIntel: List<SavedIntelEntity>,
-    onDiscussIntel: (SavedIntelEntity) -> Unit = {}
+    onDiscussIntel: (SavedIntelEntity) -> Unit = {},
+    // Pins and searches were already logged here (intelLog), but nothing
+    // ever promoted a log entry into the real persisted SavedIntelEntity
+    // table -- only tactical circles could ever be saved. This opens the
+    // same SaveIntelDialog circles already use.
+    onSaveLogEntry: (IntelLogEntry) -> Unit = {}
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         if (savedIntel.isNotEmpty()) {
@@ -146,11 +152,20 @@ fun IntelTabView(
                     headlineContent = { Text(entry.label, fontSize = 12.sp) },
                     supportingContent = { Text(entry.type, fontSize = 9.sp, color = Color.Gray) },
                     trailingContent = {
-                        IconButton(onClick = { viewModel.removeIntelItem(entry) }) {
-                            Icon(Icons.Default.Close, null, modifier = Modifier.size(14.dp))
+                        Row {
+                            // Was a dead-ish re-add (addPin on a row that
+                            // already came from addPin/a search) -- now the
+                            // one real way to persist a pin or search result,
+                            // previously only possible for tactical circles.
+                            IconButton(onClick = { onSaveLogEntry(entry) }) {
+                                Icon(Icons.Default.BookmarkBorder, "Save to Intel", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { viewModel.removeIntelItem(entry) }) {
+                                Icon(Icons.Default.Close, null, modifier = Modifier.size(14.dp))
+                            }
                         }
                     },
-                    modifier = Modifier.clickable { viewModel.addPin(entry.latitude, entry.longitude, entry.label) }
+                    modifier = Modifier.clickable { viewModel.focusOnLogEntry(entry) }
                 )
             }
         }

@@ -13,6 +13,7 @@ package com.example.mistreal_mini.ui.dashboard
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import coil.compose.AsyncImage
 import android.view.ViewGroup
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mistreal_mini.monitor.PressureLevel
@@ -111,7 +112,11 @@ fun InteractiveMapView(
     mapViewModel: TacticalMapViewModel,
     celestialViewModel: CelestialViewModel,
     snackbarHostState: SnackbarHostState,
-    startInSpaceMode: Boolean = false
+    startInSpaceMode: Boolean = false,
+    // Disaster marker popups' "View official source" link -- same in-app
+    // browser every other link in this app already opens through, matching
+    // DisasterAlertCard's identical link on its own separate mini-map.
+    onOpenBrowser: (String) -> Unit = {}
 ) {
     var chatText by remember { mutableStateOf("") }
     var mapSearchQuery by remember { mutableStateOf("") }
@@ -158,6 +163,12 @@ fun InteractiveMapView(
     // card below even with those hidden.
     var isFullScreen by remember { mutableStateOf(false) }
     var isSatelliteOn by remember { mutableStateOf(false) }
+    // USGS/GDACS hazard markers on the main map -- previously this data was
+    // only ever shown in the separate, small feed-card mini-maps, never
+    // wired onto the big tactical map at all. On by default since it's
+    // real, useful situational awareness, not a niche filter like a SCAN
+    // category.
+    var isDisastersVisible by remember { mutableStateOf(true) }
     var isMapReady by remember { mutableStateOf(false) }
     var isComputingRoute by remember { mutableStateOf(false) }
     var routeInfo by remember { mutableStateOf<String?>(null) }
@@ -199,6 +210,23 @@ fun InteractiveMapView(
         mapCameraUri = uri
         mapCameraLauncher.launch(uri)
     }
+
+    // Separate launcher for Save-to-Intel's own photo capture -- saveIntelItem
+    // already accepted a thumbnailUri and already correctly copies it to
+    // permanent storage, it just never had a real caller. Same
+    // TakePicture+FileProvider+cache-file pattern as captureMapCameraImage
+    // above, kept as its own launcher since this one's result needs to land
+    // in SaveIntelDialog's own state, not the chat attachment list.
+    var intelPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    val intelPhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        if (!success) intelPhotoUri = null
+    }
+    fun captureIntelPhoto() {
+        val file = File(mapChatContext.cacheDir, "intel_capture_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(mapChatContext, "${mapChatContext.packageName}.fileprovider", file)
+        intelPhotoUri = uri
+        intelPhotoLauncher.launch(uri)
+    }
     // Video/scribe/screen-record on this panel's ChatInputBar were wired to
     // empty lambdas — real on ChatScreen's own ChatInputBar, dead here.
     // Same pattern as the camera capture just above, mirrored exactly.
@@ -227,6 +255,7 @@ fun InteractiveMapView(
     LaunchedEffect(Unit) {
         viewModel.loadTrend(mapIntelTitle)
         celestialViewModel.fetchCelestialData()
+        mapViewModel.fetchActiveDisasters()
     }
 
     // SCAN-tab category chips (restaurant/cafe/atm/etc.) used to fail
@@ -403,6 +432,7 @@ fun InteractiveMapView(
                 var lastPushedPinsKey by remember { mutableStateOf<String?>(null) }
                 var lastPushedDiscoveryJson by remember { mutableStateOf<String?>(null) }
                 var lastPushedBusinessJson by remember { mutableStateOf<String?>(null) }
+                var lastPushedDisasterJson by remember { mutableStateOf<String?>(null) }
 
                 AndroidView(
                     factory = { context ->
@@ -526,6 +556,10 @@ fun InteractiveMapView(
                                         snackbarHostState.showSnackbar("Route error: $message")
                                     }
                                 }
+                                @android.webkit.JavascriptInterface
+                                fun onViewDisasterSource(url: String) {
+                                    coroutineScope.launch { onOpenBrowser(url) }
+                                }
                             }, "AndroidMap")
 
                             loadDataWithBaseURL("https://openstreetmap.org", getMapHtml(), "text/html", "UTF-8", null)
@@ -578,6 +612,12 @@ fun InteractiveMapView(
                                 if (businessJson != lastPushedBusinessJson) {
                                     lastPushedBusinessJson = businessJson
                                     webView.evaluateJavascript("renderBusinessPins('$businessJson')", null)
+                                }
+
+                                val disasterJson = if (isDisastersVisible) com.google.gson.Gson().toJson(mapViewModel.disasterMarkers).replace("'", "\\'") else "[]"
+                                if (disasterJson != lastPushedDisasterJson) {
+                                    lastPushedDisasterJson = disasterJson
+                                    webView.evaluateJavascript("renderDisasters('$disasterJson')", null)
                                 }
                             }
                         }
@@ -633,6 +673,9 @@ fun InteractiveMapView(
                                     webViewInstance?.evaluateJavascript("toggleSatellite($isSatelliteOn)", null)
                                 }) {
                                     Icon(Icons.Default.Satellite, "Toggle satellite view", tint = if (isSatelliteOn) Color(0xFF4CAF50) else Color.Gray)
+                                }
+                                IconButton(onClick = { isDisastersVisible = !isDisastersVisible }) {
+                                    Icon(Icons.Default.Warning, "Toggle disaster markers", tint = if (isDisastersVisible) Color(0xFFF57C00) else Color.Gray)
                                 }
                                 IconButton(onClick = {
                                     viewModel.setProvider(ChatViewModel.ARCH_IMAGE_PROVIDER_ID)
@@ -895,6 +938,16 @@ fun InteractiveMapView(
                                             viewModel.sendMessage("$intelContext\n\nGive me a tactical briefing on this location.", trendTitle = "Intel: ${intel.label}")
                                             isChatVisible = true
                                         }
+                                    }, onSaveLogEntry = { entry ->
+                                        // Pins and searches were only ever
+                                        // transiently logged (intelLog) --
+                                        // this is the one place that now
+                                        // promotes one into the real
+                                        // persisted SavedIntelEntity table,
+                                        // reusing the exact same dialog
+                                        // tactical circles already use.
+                                        mapPendingSave = PendingSave(entry.type, entry.label, entry.latitude, entry.longitude, radius = null)
+                                        showSaveDialog = true
                                     })
                                     3 -> ScanTabView(mapViewModel)
                                 }
@@ -1009,12 +1062,19 @@ fun InteractiveMapView(
             if (showSaveDialog && mapPendingSave != null) {
                 SaveIntelDialog(
                     existingGroups = savedIntel.mapNotNull { it.groupName }.distinct(),
-                    onConfirm = { groupName: String? ->
-                        mapViewModel.saveIntelItem(mapPendingSave!!.type, mapPendingSave!!.label, mapPendingSave!!.latitude, mapPendingSave!!.longitude, dashboardViewModel.bearing.value, mapPendingSave!!.radius, groupName)
+                    photoUri = intelPhotoUri,
+                    onCapturePhoto = { captureIntelPhoto() },
+                    onRemovePhoto = { intelPhotoUri = null },
+                    onConfirm = { groupName: String?, photoUri: Uri? ->
+                        mapViewModel.saveIntelItem(mapPendingSave!!.type, mapPendingSave!!.label, mapPendingSave!!.latitude, mapPendingSave!!.longitude, dashboardViewModel.bearing.value, mapPendingSave!!.radius, groupName, thumbnailUri = photoUri)
                         mapPendingSave = null
+                        intelPhotoUri = null
                         showSaveDialog = false
                     },
-                    onDismiss = { showSaveDialog = false }
+                    onDismiss = {
+                        showSaveDialog = false
+                        intelPhotoUri = null
+                    }
                 )
             }
         }
@@ -1039,7 +1099,14 @@ fun InteractiveMapView(
 @Composable
 fun SaveIntelDialog(
     existingGroups: List<String>,
-    onConfirm: (String?) -> Unit,
+    // saveIntelItem already accepted a thumbnailUri and already correctly
+    // persists it -- this dialog was the missing piece, there was no way
+    // to ever produce a real captured photo instead of the best-effort
+    // automatic stock-photo lookup saveIntelItem falls back to.
+    photoUri: Uri? = null,
+    onCapturePhoto: () -> Unit = {},
+    onRemovePhoto: () -> Unit = {},
+    onConfirm: (groupName: String?, photoUri: Uri?) -> Unit,
     onDismiss: () -> Unit
 ) {
     var groupName by remember { mutableStateOf("") }
@@ -1057,23 +1124,44 @@ fun SaveIntelDialog(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onConfirm(groupName) })
+                    keyboardActions = KeyboardActions(onDone = { onConfirm(groupName, photoUri) })
                 )
                 if (existingGroups.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(existingGroups, key = { it }) { g ->
                             FilterChip(
-                                selected = groupName == g, 
-                                onClick = { groupName = if (groupName == g) "" else g }, 
+                                selected = groupName == g,
+                                onClick = { groupName = if (groupName == g) "" else g },
                                 label = { Text(g, fontSize = 12.sp) }
                             )
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                if (photoUri != null) {
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        AsyncImage(
+                            model = photoUri,
+                            contentDescription = "Captured photo",
+                            modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(10.dp)),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                        )
+                        IconButton(onClick = onRemovePhoto, modifier = Modifier.size(28.dp).padding(4.dp)) {
+                            Icon(Icons.Default.Close, "Remove photo", tint = Color.White)
+                        }
+                    }
+                } else {
+                    OutlinedButton(onClick = onCapturePhoto, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.PhotoCamera, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Add a Photo (optional)", fontSize = 13.sp)
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(groupName) }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onConfirm(groupName, photoUri) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
@@ -1170,6 +1258,7 @@ private fun getMapHtml(): String = """
             var ghostMarkers = L.layerGroup().addTo(map);
             var discoveryLayer = L.layerGroup().addTo(map);
             var businessLayer = L.layerGroup().addTo(map);
+            var disasterLayer = L.layerGroup().addTo(map);
             var tacticalCircle, focusPlaceMarker, searchMarker, gpsMarker, routeLine;
             var manualSatelliteOn = false;
 
@@ -1327,6 +1416,36 @@ private fun getMapHtml(): String = """
                         marker.bindPopup(popupContent);
                     });
                 } catch(e) { console.error("Business Pin Parse Error:", e); }
+            }
+            // USGS earthquakes + GDACS hazards -- real data that was already
+            // fetched server-side, previously only ever shown in the
+            // separate small feed-card mini-maps, never on this main map.
+            // Severity colors match DisasterAlertCard's own getDisasterMapHtml
+            // exactly, so a hazard marker looks the same everywhere in the app.
+            function renderDisasters(json) {
+                disasterLayer.clearLayers();
+                try {
+                    var results = JSON.parse(json);
+                    results.forEach(function(r) {
+                        var sev = (r.severity || "").toLowerCase();
+                        var color = (sev === "severe" || sev === "critical" || sev === "high") ? "#D32F2F"
+                            : (sev === "moderate" || sev === "medium") ? "#F57C00" : "#FBC02D";
+                        var icon = L.divIcon({
+                            html: '<div style="background:' + color + ';border:2px solid #fff;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 1px 4px rgba(0,0,0,0.5);">⚠️</div>',
+                            className: '', iconSize: [26, 26], iconAnchor: [13, 13]
+                        });
+                        var marker = L.marker([r.latitude, r.longitude], { icon: icon }).addTo(disasterLayer);
+                        var detail = "";
+                        if (r.magnitude != null) detail += "M" + r.magnitude + " ";
+                        if (r.depthKm != null) detail += "· " + r.depthKm + "km depth";
+                        var safeUrl = (r.url || "").replace(/'/g, "%27");
+                        var popupContent = "<div style='min-width:160px;'><b>" + escapeHtml(r.title) + "</b><br><small>" + escapeHtml((r.severity || "").toUpperCase()) + "</small>" +
+                            (detail ? "<br><small>" + escapeHtml(detail) + "</small>" : "") +
+                            (safeUrl ? "<br><br><button style='background:" + color + ";color:#fff;border:none;padding:5px 10px;border-radius:6px;font-weight:bold;cursor:pointer;width:100%;' onclick=\"AndroidMap.onViewDisasterSource('" + safeUrl + "')\">View Official Source</button>" : "") +
+                            "</div>";
+                        marker.bindPopup(popupContent);
+                    });
+                } catch(e) { console.error("Disaster Marker Parse Error:", e); }
             }
         </script>
     </body>

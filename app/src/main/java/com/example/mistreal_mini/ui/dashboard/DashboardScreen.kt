@@ -310,7 +310,8 @@ fun DashboardScreen(
                         mapViewModel = mapViewModel,
                         celestialViewModel = celestialViewModel,
                         snackbarHostState = snackbarHostState,
-                        startInSpaceMode = false
+                        startInSpaceMode = false,
+                        onOpenBrowser = onOpenBrowser
                     )
                     isArchitectMode && selectedTab == 2 -> {
                         ArchitectureDesignView(

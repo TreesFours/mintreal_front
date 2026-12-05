@@ -660,4 +660,10 @@ class InfoRepository @Inject constructor(
         if (response.succeeded) Resource.Success(response.results)
         else Resource.Error("Discovery service unavailable — try again")
     }
+
+    suspend fun getActiveDisasters(): Resource<List<com.example.mistreal_mini.data.api.DisasterMarker>> = safeApiCall("Disaster feed unavailable") {
+        val response = api.getActiveDisasters()
+        if (response.success) Resource.Success(response.disasters)
+        else Resource.Error(response.error ?: "Disaster feed unavailable")
+    }
 }

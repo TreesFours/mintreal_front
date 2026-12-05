@@ -85,6 +85,23 @@ class TacticalMapViewModel @Inject constructor(
         _discoveryError.value = null
     }
 
+    // USGS earthquakes + GDACS hazards -- real data, already fetched
+    // server-side, just never wired onto the main tactical map before (only
+    // ever shown in the separate, small feed-card mini-maps). Fetched once
+    // on map-ready, not tied to a scan category like discoveryResults above.
+    private val _disasterMarkers = mutableStateListOf<com.example.mistreal_mini.data.api.DisasterMarker>()
+    val disasterMarkers: List<com.example.mistreal_mini.data.api.DisasterMarker> = _disasterMarkers
+
+    fun fetchActiveDisasters() {
+        viewModelScope.launch {
+            val result = infoRepository.getActiveDisasters()
+            if (result is Resource.Success) {
+                _disasterMarkers.clear()
+                _disasterMarkers.addAll(result.data.orEmpty())
+            }
+        }
+    }
+
     // SCAN-tab results (restaurant/cafe/etc.) come from Geoapify/OSM data,
     // which never carries a photo — a real image needs its own lookup via
     // the same Google Places/Pexels pipeline already used for saved intel
@@ -502,6 +519,16 @@ class TacticalMapViewModel @Inject constructor(
             _mapLocation.value = preciseLabel.uppercase()
             _mapFocusCoords.value = lat to lon
         }
+    }
+
+    // Tapping a RECENT TACTICAL LOG row previously called addPin(), which
+    // re-geocodes and creates a brand-new duplicate pin/log entry every
+    // single tap -- this just re-centers the map on the entry that's
+    // already there, no side effects.
+    fun focusOnLogEntry(entry: IntelLogEntry) {
+        _mapLocation.value = entry.label.uppercase()
+        _mapFocusCoords.value = entry.latitude to entry.longitude
+        _teleportRequest.value = Triple(entry.latitude, entry.longitude, 15)
     }
 
     fun clearAmbiguousLocations() {

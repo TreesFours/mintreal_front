@@ -337,6 +337,12 @@ interface InfoApiService {
 
     @GET("api/social/youtube/status")
     suspend fun getYoutubeConnectStatus(@Query("deviceId") deviceId: String): YoutubeStatusResponse
+
+    // USGS earthquakes + GDACS hazards -- real data, already fetched
+    // server-side, just never exposed as its own lightweight route before
+    // (previously only bundled inside the much larger /api/intel/feed).
+    @GET("api/disasters/active")
+    suspend fun getActiveDisasters(): ActiveDisastersResponse
 }
 
 data class YoutubeUploadResponse(
@@ -355,6 +361,27 @@ data class YoutubeStatusResponse(
 data class DiscoveryNearbyResponse(
     val results: List<com.example.mistreal_mini.data.model.DiscoveryResult>,
     val succeeded: Boolean = true
+)
+
+// Mirrors backend/src/services/disasterService.ts's DisasterAlert shape exactly.
+data class DisasterMarker(
+    val id: String,
+    val title: String,
+    val type: String,
+    val severity: String,
+    val locationName: String,
+    val latitude: Double,
+    val longitude: Double,
+    val magnitude: Double? = null,
+    val depthKm: Double? = null,
+    val timestamp: String,
+    val url: String
+)
+
+data class ActiveDisastersResponse(
+    val success: Boolean,
+    val disasters: List<DisasterMarker> = emptyList(),
+    val error: String? = null
 )
 
 data class BankWhatsapp(val number: String, val prefilledMessage: String? = null)
