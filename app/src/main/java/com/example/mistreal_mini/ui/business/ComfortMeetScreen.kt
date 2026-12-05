@@ -1,5 +1,6 @@
 package com.example.mistreal_mini.ui.business
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -31,6 +32,7 @@ fun ComfortMeetScreen(
     val status by viewModel.status
     val isActive by viewModel.isActive
     val isConfirmed by viewModel.isConfirmed
+    val panicState by viewModel.panicState
 
     DisposableEffect(Unit) {
         onDispose { viewModel.stop() }
@@ -79,6 +81,45 @@ fun ComfortMeetScreen(
                 )
             } else {
                 Button(onClick = onBack) { Text("Done") }
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+            Divider()
+            Spacer(modifier = Modifier.height(16.dp))
+
+            when (panicState) {
+                PanicState.FIRED -> Text(
+                    "Alert sent — your emergency contacts can see your location.",
+                    color = Color(0xFFD32F2F),
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                else -> {
+                    OutlinedButton(
+                        onClick = { viewModel.triggerPanic() },
+                        enabled = panicState != PanicState.SENDING,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD32F2F)),
+                        border = BorderStroke(1.5.dp, Color(0xFFD32F2F))
+                    ) {
+                        Text(if (panicState == PanicState.SENDING) "Sending alert..." else "Something's wrong")
+                    }
+                    if (panicState == PanicState.ERROR) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "Couldn't send the alert — check your connection and try again.",
+                            color = Color.Gray,
+                            style = MaterialTheme.typography.labelSmall,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Fires the same alert your emergency contacts see if something looks wrong before you confirm this meetup yourself.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.Gray,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
     }

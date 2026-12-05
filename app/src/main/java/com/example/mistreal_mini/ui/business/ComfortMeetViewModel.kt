@@ -6,8 +6,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mistreal_mini.data.Resource
 import com.example.mistreal_mini.data.repository.MeetupRepository
+import com.example.mistreal_mini.domain.usecase.HandleDistressUseCase
 import com.example.mistreal_mini.monitor.PressureLevel
 import com.example.mistreal_mini.monitor.ResourceMonitor
+import com.example.mistreal_mini.util.DeviceIdProvider
 import com.example.mistreal_mini.util.LocationHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -19,6 +21,8 @@ import javax.inject.Inject
 // people trying to prove they're in the same place right now, not an
 // always-on background poll, so even under pressure it shouldn't degrade
 // far enough to feel broken.
+enum class PanicState { IDLE, SENDING, FIRED, ERROR }
+
 private fun PressureLevel.comfortMeetPingInterval(): Long = when (this) {
     PressureLevel.NONE, PressureLevel.MILD -> 6_000L
     PressureLevel.MODERATE -> 12_000L
@@ -36,7 +40,9 @@ private fun PressureLevel.comfortMeetPingInterval(): Long = when (this) {
 class ComfortMeetViewModel @Inject constructor(
     private val meetupRepository: MeetupRepository,
     private val locationHelper: LocationHelper,
-    private val resourceMonitor: ResourceMonitor
+    private val resourceMonitor: ResourceMonitor,
+    private val handleDistressUseCase: HandleDistressUseCase,
+    private val deviceIdProvider: DeviceIdProvider
 ) : ViewModel() {
 
     private val _status = mutableStateOf("Tap \"I'm here\" when you're both ready to confirm in person.")
@@ -47,6 +53,9 @@ class ComfortMeetViewModel @Inject constructor(
 
     private val _isConfirmed = mutableStateOf(false)
     val isConfirmed: State<Boolean> = _isConfirmed
+
+    private val _panicState = mutableStateOf(PanicState.IDLE)
+    val panicState: State<PanicState> = _panicState
 
     private var pingJob: kotlinx.coroutines.Job? = null
 
@@ -82,6 +91,26 @@ class ComfortMeetViewModel @Inject constructor(
                     }
                 }
                 delay(resourceMonitor.pressureNow().comfortMeetPingInterval())
+            }
+        }
+    }
+
+    /**
+     * Manual counterpart to meetupRoutes.ts's automatic silent-meetup
+     * escalation sweep — that one fires a real Guardian alert
+     * (HandleDistressUseCase, triggerType "meetup_panic") on its own once a
+     * meetup goes unconfirmed past the user's configured window. This is
+     * the same trigger type, fired on demand instead of on a timeout, so
+     * both paths show up identically to anyone watching the alert feed.
+     */
+    fun triggerPanic() {
+        if (_panicState.value == PanicState.SENDING || _panicState.value == PanicState.FIRED) return
+        _panicState.value = PanicState.SENDING
+        viewModelScope.launch {
+            val deviceId = deviceIdProvider.deviceId
+            when (handleDistressUseCase(deviceId, distressSignature = "Meetup check-in: something's wrong", triggerType = "meetup_panic")) {
+                is Resource.Success -> _panicState.value = PanicState.FIRED
+                else -> _panicState.value = PanicState.ERROR
             }
         }
     }
