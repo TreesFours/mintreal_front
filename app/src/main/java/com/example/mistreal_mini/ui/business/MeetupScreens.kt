@@ -28,6 +28,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.mistreal_mini.data.Resource
 import com.example.mistreal_mini.data.api.Meetup
+import com.example.mistreal_mini.ui.components.LocationPickerDialog
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -64,6 +65,7 @@ fun ProposeMeetupDialog(
     // proposal isn't tied to a business transaction.
     var meetupType by remember { mutableStateOf("business") }
     var counterpartyDeviceId by remember { mutableStateOf("") }
+    var showLocationPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(result) {
         if (result is Resource.Success) {
@@ -130,20 +132,28 @@ fun ProposeMeetupDialog(
                     // submits once location + schedule are actually set.
                     keyboardActions = KeyboardActions(onDone = { if (canPropose) onPropose() })
                 )
-                Button(
-                    onClick = {
-                        isLocating = true
-                        scope.launch {
-                            val loc = viewModel.getCurrentLocation()
-                            isLocating = false
-                            if (loc != null) coords = loc.latitude to loc.longitude
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = if (coords != null) Color(0xFF4CAF50) else MaterialTheme.colorScheme.secondary)
-                ) {
-                    if (isLocating) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White)
-                    else Text(if (coords != null) "LOCATION SET" else "USE MY CURRENT LOCATION")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            isLocating = true
+                            scope.launch {
+                                val loc = viewModel.getCurrentLocation()
+                                isLocating = false
+                                if (loc != null) coords = loc.latitude to loc.longitude
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (coords != null) Color(0xFF4CAF50) else MaterialTheme.colorScheme.secondary)
+                    ) {
+                        if (isLocating) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White)
+                        else Text(if (coords != null) "LOCATION SET" else "MY LOCATION")
+                    }
+                    Button(
+                        onClick = { showLocationPicker = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("PICK ON MAP")
+                    }
                 }
                 Button(
                     onClick = {
@@ -173,6 +183,18 @@ fun ProposeMeetupDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+
+    if (showLocationPicker) {
+        LocationPickerDialog(
+            initialLat = coords?.first,
+            initialLon = coords?.second,
+            onDismiss = { showLocationPicker = false },
+            onLocationPicked = { lat, lon ->
+                coords = lat to lon
+                showLocationPicker = false
+            }
+        )
+    }
 }
 
 /** "My Meetups" — list + per-meetup presence confirmation (location + photo + outcome). */
