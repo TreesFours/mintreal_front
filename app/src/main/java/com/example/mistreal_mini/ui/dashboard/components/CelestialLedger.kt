@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.browser.customtabs.CustomTabsIntent
 import com.example.mistreal_mini.ui.chat.ChatViewModel
 import com.example.mistreal_mini.ui.dashboard.CelestialObject
+import com.example.mistreal_mini.util.DirectionUtils
 
 // NASA's own Solar System Exploration pages — real imagery/video/facts per
 // body, a direct "dig deeper" destination instead of a generic search link.
@@ -45,7 +46,8 @@ fun CelestialLedger(
     trackedObjects: List<CelestialObject>,
     onRefresh: () -> Unit,
     chatViewModel: ChatViewModel,
-    onAskAi: (String) -> Unit
+    onAskAi: (String) -> Unit,
+    deviceBearing: Float? = null
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -77,7 +79,8 @@ fun CelestialLedger(
                 items(trackedObjects, key = { it.id }) { obj ->
                     CelestialObjectCard(
                         obj = obj,
-                        onAskAi = { 
+                        deviceBearing = deviceBearing,
+                        onAskAi = {
                             val prompt = "ORBITAL_INTERROGATION: Provide a tactical summary for ${obj.name}. Status: ${obj.status}, Earth Dist: ${obj.distEarth}, Sky Position: ${obj.relativeToMoon}. Mention any notable physical data: ${obj.description}"
                             onAskAi(prompt)
                         }
@@ -116,7 +119,8 @@ fun resolveCelestialIcon(id: String, name: String, category: String? = null): St
 @Composable
 fun CelestialObjectCard(
     obj: CelestialObject,
-    onAskAi: () -> Unit
+    onAskAi: () -> Unit,
+    deviceBearing: Float? = null
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -206,7 +210,17 @@ fun CelestialObjectCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("DIRECTION: ${obj.orientation} (${obj.azimuth.toInt()}° / ${obj.elevation.toInt()}°)", style = MaterialTheme.typography.bodySmall)
                     }
-                    
+
+                    if (deviceBearing != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "That's ${DirectionUtils.relativeDirectionLabel(deviceBearing, obj.azimuth)} right now.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(8.dp))
                     
                     // Sky Guide

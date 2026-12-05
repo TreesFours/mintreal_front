@@ -9,7 +9,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,6 +27,7 @@ import coil.compose.AsyncImage
 import com.example.mistreal_mini.data.local.entity.SavedIntelEntity
 import com.example.mistreal_mini.ui.dashboard.IntelLogEntry
 import com.example.mistreal_mini.ui.dashboard.TacticalMapViewModel
+import com.example.mistreal_mini.util.DirectionUtils
 
 @Composable
 fun ExploreTabView(viewModel: TacticalMapViewModel) {
@@ -105,8 +110,24 @@ fun IntelTabView(
     // ever promoted a log entry into the real persisted SavedIntelEntity
     // table -- only tactical circles could ever be saved. This opens the
     // same SaveIntelDialog circles already use.
-    onSaveLogEntry: (IntelLogEntry) -> Unit = {}
+    onSaveLogEntry: (IntelLogEntry) -> Unit = {},
+    deviceBearing: Float? = null
 ) {
+    // One-shot fetch, not a live watch -- good enough for "roughly this way"
+    // on a static list; the full compass/route features elsewhere already
+    // do their own live fetch per-action instead of holding a continuous
+    // location state anywhere in the view models.
+    var userLoc by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    LaunchedEffect(Unit) {
+        userLoc = viewModel.locationHelper.getCurrentLocation()?.let { it.latitude to it.longitude }
+    }
+    fun relativeDirectionTo(lat: Double, lon: Double): String? {
+        val (uLat, uLon) = userLoc ?: return null
+        val bearing = deviceBearing ?: return null
+        val targetAzimuth = DirectionUtils.bearingBetween(uLat, uLon, lat, lon)
+        return DirectionUtils.relativeDirectionLabel(bearing, targetAzimuth)
+    }
+
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         if (savedIntel.isNotEmpty()) {
             item {
@@ -126,7 +147,13 @@ fun IntelTabView(
                         }
                     },
                     headlineContent = { Text(intel.label.uppercase(), fontWeight = FontWeight.Bold, fontSize = 13.sp) },
-                    supportingContent = { Text("${intel.type} • ${intel.groupName ?: "Individual"}", fontSize = 10.sp) },
+                    supportingContent = {
+                        val direction = relativeDirectionTo(intel.latitude, intel.longitude)
+                        Text(
+                            "${intel.type} • ${intel.groupName ?: "Individual"}" + (direction?.let { " • $it" } ?: ""),
+                            fontSize = 10.sp
+                        )
+                    },
                     trailingContent = {
                         Row {
                             IconButton(onClick = { onDiscussIntel(intel) }) {
@@ -150,7 +177,14 @@ fun IntelTabView(
             items(log, key = { "${it.label}_${it.timestamp}" }) { entry ->
                 ListItem(
                     headlineContent = { Text(entry.label, fontSize = 12.sp) },
-                    supportingContent = { Text(entry.type, fontSize = 9.sp, color = Color.Gray) },
+                    supportingContent = {
+                        val direction = relativeDirectionTo(entry.latitude, entry.longitude)
+                        Text(
+                            entry.type + (direction?.let { " • $it" } ?: ""),
+                            fontSize = 9.sp,
+                            color = Color.Gray
+                        )
+                    },
                     trailingContent = {
                         Row {
                             // Was a dead-ish re-add (addPin on a row that

@@ -101,6 +101,7 @@ fun DashboardScreen(
     val isLoading by viewModel.isLoading
     val orientation by viewModel.orientation
     val bearing by viewModel.bearing
+    val compassSupported by viewModel.compassSupported
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -396,9 +397,10 @@ fun DashboardScreen(
                     trackedObjects = celestialViewModel.trackedObjects,
                     onRefresh = { celestialViewModel.fetchCelestialData() },
                     chatViewModel = chatViewModel,
-                    onAskAi = { 
+                    deviceBearing = if (compassSupported) bearing else null,
+                    onAskAi = {
                         insightContext = it
-                        showInsightPopup = true 
+                        showInsightPopup = true
                     }
                 )
             }
