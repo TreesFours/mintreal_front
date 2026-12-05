@@ -87,6 +87,13 @@ private fun DisasterMiniMap(latitude: Double, longitude: Double, severity: Strin
                 // session -- Leaflet's own internal state can depend on
                 // localStorage, and this was never set here at all.
                 settings.domStorageEnabled = true
+                // Matches the main tactical map's WebView config exactly
+                // (InteractiveMapView.kt) -- that one is confirmed working
+                // on a real device, this one wasn't fully mirrored. databaseEnabled
+                // plus a real browser user-agent (some CDN/tile hosts behave
+                // differently for WebView's default, oddly-formed UA string).
+                settings.databaseEnabled = true
+                settings.userAgentString = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 MistrealApp/1.0"
                 // Nothing logged either console messages or failed tile/
                 // script loads before -- a genuinely blank map (confirmed
                 // by screenshot) and a script error both looked identical
@@ -110,7 +117,16 @@ private fun DisasterMiniMap(latitude: Double, longitude: Double, severity: Strin
                         )
                     }
                 }
-                loadDataWithBaseURL(null, getDisasterMapHtml(latitude, longitude, severity, label), "text/html", "UTF-8", null)
+                // Was loadDataWithBaseURL(null, ...) -- a null baseUrl gives
+                // the loaded page an opaque/null origin, a known WebView
+                // gotcha that can silently break DOM storage access and
+                // cross-origin resource loading (the CDN script/css, the
+                // tile images) on some devices, even with domStorageEnabled
+                // set, depending on the WebView provider/version. The main
+                // tactical map uses a real https baseUrl and is confirmed
+                // working on-device; matching that here instead of guessing
+                // this was fine because it "should" still work.
+                loadDataWithBaseURL("https://server.arcgisonline.com", getDisasterMapHtml(latitude, longitude, severity, label), "text/html", "UTF-8", null)
             }
         }
     )
