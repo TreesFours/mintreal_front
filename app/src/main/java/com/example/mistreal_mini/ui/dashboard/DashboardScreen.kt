@@ -52,6 +52,9 @@ fun DashboardScreen(
     onMyProfileClick: () -> Unit = {},
     onHealthClick: () -> Unit = {},
     onAuthorProfileClick: (String) -> Unit = {},
+    // Business marker popups on the map's "Open Profile" button -- same
+    // signature as MarketScreen's own onViewOwnerProfile.
+    onViewOwnerProfile: (ownerDeviceId: String, ownerName: String?, ownerPhotoUrl: String?, businessId: String?) -> Unit = { _, _, _, _ -> },
     onOpenAiRender: () -> Unit = {},
     onAdvertiseClick: () -> Unit = {},
     onOpenGames: () -> Unit = {},
@@ -311,7 +314,8 @@ fun DashboardScreen(
                         celestialViewModel = celestialViewModel,
                         snackbarHostState = snackbarHostState,
                         startInSpaceMode = false,
-                        onOpenBrowser = onOpenBrowser
+                        onOpenBrowser = onOpenBrowser,
+                        onViewOwnerProfile = onViewOwnerProfile
                     )
                     isArchitectMode && selectedTab == 2 -> {
                         ArchitectureDesignView(

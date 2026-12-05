@@ -116,7 +116,11 @@ fun InteractiveMapView(
     // Disaster marker popups' "View official source" link -- same in-app
     // browser every other link in this app already opens through, matching
     // DisasterAlertCard's identical link on its own separate mini-map.
-    onOpenBrowser: (String) -> Unit = {}
+    onOpenBrowser: (String) -> Unit = {},
+    // Business marker popups' "Open Profile" button -- same signature as
+    // MarketScreen's own onViewOwnerProfile, navigating via the existing
+    // Routes.ownerProfile(...) builder.
+    onViewOwnerProfile: (ownerDeviceId: String, ownerName: String?, ownerPhotoUrl: String?, businessId: String?) -> Unit = { _, _, _, _ -> }
 ) {
     var chatText by remember { mutableStateOf("") }
     var mapSearchQuery by remember { mutableStateOf("") }
@@ -176,6 +180,12 @@ fun InteractiveMapView(
     val history by mapViewModel.locationHistory.collectAsState()
     val intelLog = mapViewModel.intelLog
     var isDrawMode by remember { mutableStateOf(false) }
+    // Pick-any-two-markers routing -- mirrors isDrawMode's own shape (a
+    // toggled mode that changes what a marker tap does). Confirmed with
+    // the user: any two at a time, not a sequential multi-stop chain --
+    // re-picking either point just starts a fresh pair.
+    var routeSelectMode by remember { mutableStateOf(false) }
+    var routeStartPoint by remember { mutableStateOf<Triple<Double, Double, String>?>(null) }
     var selectedIntelCategories by remember { mutableStateOf(setOf<String>()) }
     var mapVisibleCategories by remember { mutableStateOf<Set<String>?>(null) }
     var mapPendingSave by remember { mutableStateOf<PendingSave?>(null) }
@@ -549,6 +559,26 @@ fun InteractiveMapView(
                                     }
                                 }
                                 @android.webkit.JavascriptInterface
+                                fun onMarkerPicked(lat: Double, lon: Double, label: String) {
+                                    coroutineScope.launch {
+                                        val start = routeStartPoint
+                                        if (start == null) {
+                                            routeStartPoint = Triple(lat, lon, label)
+                                            snackbarHostState.showSnackbar("Start: $label — now tap another marker for the destination.")
+                                        } else {
+                                            isComputingRoute = true
+                                            webViewInstance?.evaluateJavascript(
+                                                "showRoute(${start.first}, ${start.second}, $lat, $lon)",
+                                                null
+                                            )
+                                            // Any two at a time, not a chain -- reset so the
+                                            // next pair starts fresh instead of trying to
+                                            // continue from this destination.
+                                            routeStartPoint = null
+                                        }
+                                    }
+                                }
+                                @android.webkit.JavascriptInterface
                                 fun onRouteError(message: String) {
                                     coroutineScope.launch {
                                         isComputingRoute = false
@@ -559,6 +589,16 @@ fun InteractiveMapView(
                                 @android.webkit.JavascriptInterface
                                 fun onViewDisasterSource(url: String) {
                                     coroutineScope.launch { onOpenBrowser(url) }
+                                }
+                                @android.webkit.JavascriptInterface
+                                fun onOpenBusinessProfile(businessId: String, ownerDeviceId: String, ownerName: String, ownerPhotoUrl: String) {
+                                    coroutineScope.launch {
+                                        if (ownerDeviceId.isBlank()) {
+                                            snackbarHostState.showSnackbar("This business has no linked owner profile yet.")
+                                        } else {
+                                            onViewOwnerProfile(ownerDeviceId, ownerName.ifBlank { null }, ownerPhotoUrl.ifBlank { null }, businessId)
+                                        }
+                                    }
                                 }
                             }, "AndroidMap")
 
@@ -783,6 +823,23 @@ fun InteractiveMapView(
                         containerColor = if(isDrawMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.align(Alignment.TopStart).size(48.dp)
                     ) { Icon(if(isDrawMode) Icons.Default.Close else Icons.Default.Edit, null) }
+
+                    // Pick-any-two-markers routing: toggle, then the existing
+                    // "Get Directions" button on any marker popup picks a
+                    // start/end instead of always routing from live GPS --
+                    // see handleMarkerAction in getMapHtml()'s JS.
+                    FloatingActionButton(
+                        onClick = {
+                            routeSelectMode = !routeSelectMode
+                            routeStartPoint = null
+                            webViewInstance?.evaluateJavascript("setRouteSelectMode($routeSelectMode)", null)
+                            coroutineScope.launch {
+                                if (routeSelectMode) snackbarHostState.showSnackbar("Tap a marker's 'Get Directions' to set the start point, then another for the destination.")
+                            }
+                        },
+                        containerColor = if (routeSelectMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.align(Alignment.TopStart).padding(top = 112.dp).size(48.dp)
+                    ) { Icon(if (routeSelectMode) Icons.Default.Close else Icons.Default.AltRoute, "Pick two markers to route between") }
 
                     if (searchMarker != null) {
                         FloatingActionButton(
@@ -1261,6 +1318,17 @@ private fun getMapHtml(): String = """
             var disasterLayer = L.layerGroup().addTo(map);
             var tacticalCircle, focusPlaceMarker, searchMarker, gpsMarker, routeLine;
             var manualSatelliteOn = false;
+            // Pick-any-two-markers routing -- when on, a marker's existing
+            // "Get Directions" button picks a route start/end instead of
+            // always routing from live GPS. One shared handler so every
+            // marker-popup button (discovery, business) only needs one
+            // onclick target regardless of mode.
+            var routeSelectMode = false;
+            function setRouteSelectMode(enabled) { routeSelectMode = enabled; }
+            function handleMarkerAction(lat, lon, label) {
+                if (routeSelectMode) { AndroidMap.onMarkerPicked(lat, lon, label); }
+                else { AndroidMap.onRequestRoute(lat, lon); }
+            }
 
             // Explicit, user-controlled satellite toggle — independent of setTargetBox's
             // own satLayer handling (which exists purely for the target-box visual
@@ -1383,8 +1451,9 @@ private fun getMapHtml(): String = """
                         // renderBusinessPins right below this function, just never
                         // applied here.
                         marker.bindTooltip(escapeHtml(r.name), { permanent: true, direction: 'top', className: 'tactical-tooltip' });
+                        var safeActionLabel = (r.name || "").replace(/'/g, "\\'");
                         var popupContent = "<div style='min-width:140px;'><b>" + escapeHtml(r.name) + "</b><br><small>" + escapeHtml(r.category.toUpperCase()) + "</small>" +
-                            "<br><br><button style='background:#00E5FF;color:#000;border:none;padding:5px 10px;border-radius:6px;font-weight:bold;cursor:pointer;width:100%;' onclick='AndroidMap.onRequestRoute(" + r.latitude + "," + r.longitude + ")'>Get Directions</button></div>";
+                            "<br><br><button style='background:#00E5FF;color:#000;border:none;padding:5px 10px;border-radius:6px;font-weight:bold;cursor:pointer;width:100%;' onclick=\"handleMarkerAction(" + r.latitude + "," + r.longitude + ",'" + safeActionLabel + "')\">Get Directions</button></div>";
                         marker.bindPopup(popupContent);
                     });
                 } catch(e) { console.error("Discovery Parse Error:", e); }
@@ -1410,9 +1479,15 @@ private fun getMapHtml(): String = """
                         var marker = L.marker([r.latitude, r.longitude], { icon: icon }).addTo(businessLayer);
                         var desc = r.description ? escapeHtml(r.description) : "";
                         var addr = r.address ? escapeHtml(r.address) : "";
+                        var safeActionLabel = (r.name || "").replace(/'/g, "\\'");
+                        var safeBizId = (r.businessId || "").replace(/'/g, "\\'");
+                        var safeOwnerId = (r.ownerDeviceId || "").replace(/'/g, "\\'");
+                        var safeOwnerName = (r.ownerName || "").replace(/'/g, "\\'");
+                        var safeOwnerPhoto = (r.ownerPhotoUrl || "").replace(/'/g, "\\'");
                         var popupContent = "<div style='min-width:160px;'><b>" + escapeHtml(r.name) + "</b><br><small>" + escapeHtml((r.category || "").toUpperCase()) + "</small>" +
                             (desc ? "<br><br>" + desc : "") + (addr ? "<br><small>" + addr + "</small>" : "") +
-                            "<br><br><button style='background:#FFB300;color:#000;border:none;padding:5px 10px;border-radius:6px;font-weight:bold;cursor:pointer;width:100%;' onclick='AndroidMap.onRequestRoute(" + r.latitude + "," + r.longitude + ")'>Get Directions</button></div>";
+                            "<br><br><button style='background:#FFB300;color:#000;border:none;padding:5px 10px;border-radius:6px;font-weight:bold;cursor:pointer;width:100%;' onclick=\"handleMarkerAction(" + r.latitude + "," + r.longitude + ",'" + safeActionLabel + "')\">Get Directions</button>" +
+                            "<br><button style='background:#444;color:#fff;border:none;padding:5px 10px;border-radius:6px;font-weight:bold;cursor:pointer;width:100%;margin-top:4px;' onclick=\"AndroidMap.onOpenBusinessProfile('" + safeBizId + "','" + safeOwnerId + "','" + safeOwnerName + "','" + safeOwnerPhoto + "')\">Open Profile</button></div>";
                         marker.bindPopup(popupContent);
                     });
                 } catch(e) { console.error("Business Pin Parse Error:", e); }

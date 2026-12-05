@@ -428,6 +428,9 @@ class MainActivity : FragmentActivity() {
                                 onAuthorProfileClick = { authorDeviceId ->
                                     navController.navigate(Routes.ownerProfile(authorDeviceId))
                                 },
+                                onViewOwnerProfile = { ownerDeviceId, ownerName, ownerPhotoUrl, businessId ->
+                                    navController.navigate(Routes.ownerProfile(deviceId = ownerDeviceId, ownerName = ownerName, ownerPhotoUrl = ownerPhotoUrl, businessId = businessId))
+                                },
                                 onAdvertiseClick = { navController.navigate(Routes.BUSINESS_ADVERTISE) },
                                 onOpenAiRender = {
                                     // Map already shares this exact chatViewModel instance with
