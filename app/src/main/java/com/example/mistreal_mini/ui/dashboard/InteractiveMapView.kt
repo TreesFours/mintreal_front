@@ -186,6 +186,11 @@ fun InteractiveMapView(
     // re-picking either point just starts a fresh pair.
     var routeSelectMode by remember { mutableStateOf(false) }
     var routeStartPoint by remember { mutableStateOf<Triple<Double, Double, String>?>(null) }
+    // Second way into the same routing feature -- tapping two markers on
+    // the map only works if both points are already visible/pinned there.
+    // pointPickerStage: 0 = closed, 1 = picking the start point, 2 = picking the destination.
+    var pointPickerStage by remember { mutableStateOf(0) }
+    var pointPickerStart by remember { mutableStateOf<Triple<Double, Double, String>?>(null) }
     var selectedIntelCategories by remember { mutableStateOf(setOf<String>()) }
     var mapVisibleCategories by remember { mutableStateOf<Set<String>?>(null) }
     var mapPendingSave by remember { mutableStateOf<PendingSave?>(null) }
@@ -865,6 +870,16 @@ fun InteractiveMapView(
                         modifier = Modifier.align(Alignment.TopStart).padding(top = 112.dp).size(48.dp)
                     ) { Icon(if (routeSelectMode) Icons.Default.Close else Icons.Default.AltRoute, "Pick two markers to route between") }
 
+                    // Only works if both points are already visible/pinned on
+                    // the map. This is the other way in: pick from saved
+                    // pins, type a search, or use current location -- for
+                    // when one or both endpoints aren't on screen at all.
+                    FloatingActionButton(
+                        onClick = { pointPickerStage = 1; pointPickerStart = null },
+                        containerColor = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.align(Alignment.TopStart).padding(top = 168.dp).size(48.dp)
+                    ) { Icon(Icons.Default.List, "Pick points by list or search") }
+
                     if (searchMarker != null) {
                         FloatingActionButton(
                             onClick = {
@@ -1156,6 +1171,33 @@ fun InteractiveMapView(
                     onDismiss = {
                         showSaveDialog = false
                         intelPhotoUri = null
+                    }
+                )
+            }
+
+            if (pointPickerStage != 0) {
+                val pinOptions = remember(mapViewModel.intelLog, savedIntel) {
+                    mapViewModel.intelLog.map { Triple(it.latitude, it.longitude, it.label) } +
+                        savedIntel.map { Triple(it.latitude, it.longitude, it.label) }
+                }
+                com.example.mistreal_mini.ui.components.PointPickerDialog(
+                    title = if (pointPickerStage == 1) "Pick start point" else "Pick destination",
+                    pinOptions = pinOptions,
+                    onUseCurrentLocation = { mapViewModel.locationHelper.getCurrentLocation()?.let { it.latitude to it.longitude } },
+                    onDismiss = { pointPickerStage = 0; pointPickerStart = null },
+                    onPicked = { lat, lon, label ->
+                        if (pointPickerStage == 1) {
+                            pointPickerStart = Triple(lat, lon, label)
+                            pointPickerStage = 2
+                        } else {
+                            pointPickerStart?.let { start ->
+                                webViewInstance?.evaluateJavascript(
+                                    "showRoute(${start.first}, ${start.second}, $lat, $lon)", null
+                                )
+                            }
+                            pointPickerStage = 0
+                            pointPickerStart = null
+                        }
                     }
                 )
             }
