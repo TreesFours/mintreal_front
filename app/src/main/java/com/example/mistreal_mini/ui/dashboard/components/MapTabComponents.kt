@@ -80,14 +80,53 @@ fun ExploreTabView(viewModel: TacticalMapViewModel) {
 }
 
 @Composable
-fun HistoryTabView(viewModel: TacticalMapViewModel) {
+fun HistoryTabView(
+    viewModel: TacticalMapViewModel,
+    onOpenBusinessProfile: (ownerDeviceId: String, ownerName: String?, ownerPhotoUrl: String?, businessId: String?) -> Unit = { _, _, _, _ -> }
+) {
     val history by viewModel.locationHistory.collectAsStateWithLifecycle()
-    if (history.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No recent mission deployments.", color = Color.Gray, fontSize = 12.sp)
+
+    // "Main location" = wherever the user actually is right now, not a
+    // saved address -- a fresh one-shot fetch, same pattern IntelTabView
+    // already uses for its relative-direction feature.
+    var userLoc by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    LaunchedEffect(Unit) {
+        userLoc = viewModel.locationHelper.getCurrentLocation()?.let { it.latitude to it.longitude }
+    }
+    val nearbyGroups = userLoc?.let { (uLat, uLon) ->
+        val out = FloatArray(1)
+        viewModel.scanGroups.filter { group ->
+            android.location.Location.distanceBetween(uLat, uLon, group.originLat, group.originLon, out)
+            out[0] <= 50f
         }
-    } else {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+    } ?: emptyList()
+
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item {
+            Text("AROUND YOU RIGHT NOW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(8.dp))
+            if (nearbyGroups.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().height(60.dp), contentAlignment = Alignment.Center) {
+                    Text("Scan around your current location from the SCAN tab to see tags here.", color = Color.Gray, fontSize = 11.sp)
+                }
+            } else {
+                LocationScanDropdown(
+                    groups = nearbyGroups,
+                    onOpenBusinessProfile = onOpenBusinessProfile,
+                    onViewOnMap = { lat, lon, label -> viewModel.viewPlace(lat, lon, label) }
+                )
+            }
+        }
+
+        if (history.isEmpty()) {
+            item {
+                Box(modifier = Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+                    Text("No recent mission deployments.", color = Color.Gray, fontSize = 12.sp)
+                }
+            }
+        } else {
+            item {
+                Text("PAST DEPLOYMENTS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(8.dp))
+            }
             items(history, key = { it.id }) { entry ->
                 ListItem(
                     headlineContent = { Text(entry.cityName.uppercase(), fontWeight = FontWeight.Black, fontSize = 13.sp) },

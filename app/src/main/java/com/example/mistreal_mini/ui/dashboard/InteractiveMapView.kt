@@ -997,7 +997,7 @@ fun InteractiveMapView(
                             Box(modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp)) {
                                 when (selectedNavTab) {
                                     0 -> ExploreTabView(mapViewModel)
-                                    1 -> HistoryTabView(mapViewModel)
+                                    1 -> HistoryTabView(mapViewModel, onOpenBusinessProfile = onViewOwnerProfile)
                                     2 -> IntelTabView(mapViewModel, savedIntel, onDiscussIntel = { intel ->
                                         coroutineScope.launch {
                                             viewModel.loadTrend("Intel: ${intel.label}")
