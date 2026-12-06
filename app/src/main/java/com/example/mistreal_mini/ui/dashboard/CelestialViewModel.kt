@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.mistreal_mini.data.Resource
 import com.example.mistreal_mini.data.api.CelestialVectorResponse
 import com.example.mistreal_mini.data.repository.InfoRepository
+import com.example.mistreal_mini.util.DeepSkyCatalog
 import com.example.mistreal_mini.util.LocationHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -88,7 +89,7 @@ class CelestialViewModel @Inject constructor(
                 )
             }
         }
-        updateTrackedObjects()
+        updateTrackedObjects(loc?.latitude, loc?.longitude)
     }
 
     override fun onCleared() {
@@ -96,7 +97,7 @@ class CelestialViewModel @Inject constructor(
         stopAutoRefresh()
     }
 
-    private fun updateTrackedObjects() {
+    private fun updateTrackedObjects(lat: Double?, lon: Double?) {
         _trackedObjects.clear()
         _celestialPositions.forEach { pos ->
             _trackedObjects.add(
@@ -120,6 +121,33 @@ class CelestialViewModel @Inject constructor(
                     isLive = pos.success,
                     imageUrl = pos.imageUrl,
                     physicalData = pos.physicalData ?: emptyMap()
+                )
+            )
+        }
+
+        // Deep-sky objects: no JPL data exists for these (it's solar-system
+        // only), so their live alt/az is computed directly here instead of
+        // fetched -- see DeepSkyCatalog's own doc comment.
+        val observerLat = lat ?: 51.5074
+        val observerLon = lon ?: -0.1278
+        DeepSkyCatalog.objects.forEach { dso ->
+            val (elevation, azimuth) = DeepSkyCatalog.computeAltAz(dso.raHours, dso.decDegrees, observerLat, observerLon)
+            _trackedObjects.add(
+                CelestialObject(
+                    id = dso.id,
+                    name = dso.name,
+                    type = "DEEP_SKY",
+                    azimuth = azimuth,
+                    elevation = elevation,
+                    status = if (elevation > 0) "Visible" else "Below Horizon",
+                    orientation = DeepSkyCatalog.compassLabel(azimuth),
+                    distEarth = dso.distEarth,
+                    distSun = "N/A",
+                    description = dso.description,
+                    relativeToMoon = "",
+                    isLive = true,
+                    imageUrl = null,
+                    physicalData = mapOf("Category" to dso.category.replace("_", " "))
                 )
             )
         }

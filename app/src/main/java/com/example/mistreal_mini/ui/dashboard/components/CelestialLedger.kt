@@ -119,6 +119,8 @@ fun resolveCelestialIcon(id: String, name: String, category: String? = null): St
         catLower.contains("asteroid") || catLower.contains("comet") || catLower.contains("neo") ||
             id in listOf("1", "4", "433", "99942") || id.startsWith("neo_") -> "☄️"
         catLower.contains("spacecraft") || catLower.contains("probe") || catLower.contains("satellite") -> "🚀"
+        id == "sgr_a_star" || nameLower.contains("black hole") -> "🕳️"
+        catLower == "deep_sky" && nameLower.contains("galaxy") -> "🌌"
         else -> "✨"
     }
 }
