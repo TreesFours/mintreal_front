@@ -1,5 +1,6 @@
 package com.example.mistreal_mini.ui.dashboard.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -24,8 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.example.mistreal_mini.data.api.DisasterMarker
 import com.example.mistreal_mini.data.local.entity.SavedIntelEntity
 import com.example.mistreal_mini.ui.dashboard.IntelLogEntry
+import com.example.mistreal_mini.ui.dashboard.ScanResultGroup
 import com.example.mistreal_mini.ui.dashboard.TacticalMapViewModel
 import com.example.mistreal_mini.util.DirectionUtils
 
@@ -111,7 +114,9 @@ fun IntelTabView(
     // table -- only tactical circles could ever be saved. This opens the
     // same SaveIntelDialog circles already use.
     onSaveLogEntry: (IntelLogEntry) -> Unit = {},
-    deviceBearing: Float? = null
+    deviceBearing: Float? = null,
+    onOpenBusinessProfile: (ownerDeviceId: String, ownerName: String?, ownerPhotoUrl: String?, businessId: String?) -> Unit = { _, _, _, _ -> },
+    onOpenSource: (String) -> Unit = {}
 ) {
     // One-shot fetch, not a live watch -- good enough for "roughly this way"
     // on a static list; the full compass/route features elsewhere already
@@ -128,7 +133,42 @@ fun IntelTabView(
         return DirectionUtils.relativeDirectionLabel(bearing, targetAzimuth)
     }
 
+    var subTab by remember { mutableStateOf(0) } // 0 = SCAN, 1 = DISASTERS
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            listOf("SCAN", "DISASTERS").forEachIndexed { index, title ->
+                val sel = subTab == index
+                TextButton(
+                    onClick = { subTab = index },
+                    colors = ButtonDefaults.textButtonColors(
+                        containerColor = if (sel) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        contentColor = if (sel) Color.White else MaterialTheme.colorScheme.onSurface
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(end = 8.dp)
+                ) { Text(title, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold) }
+            }
+        }
+
+        if (subTab == 1) {
+            DisasterIntelList(
+                disasters = viewModel.disasterMarkers,
+                onViewOnMap = { lat, lon, label -> viewModel.viewPlace(lat, lon, label) },
+                onOpenSource = onOpenSource
+            )
+            return@Column
+        }
+
     LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item {
+            Text("SCANNED LOCATIONS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(8.dp))
+            LocationScanDropdown(
+                groups = viewModel.scanGroups,
+                onOpenBusinessProfile = onOpenBusinessProfile,
+                onViewOnMap = { lat, lon, label -> viewModel.viewPlace(lat, lon, label) }
+            )
+        }
         if (savedIntel.isNotEmpty()) {
             item {
                 Text("SAVED INTEL ASSETS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(8.dp))
@@ -208,6 +248,130 @@ fun IntelTabView(
             item {
                 Box(modifier = Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
                     Text("Intelligence ledger is empty.", color = Color.Gray, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+    }
+}
+
+/** Location -> tag -> hits, expandable at each level. Lives inside IntelTabView's outer LazyColumn as a single item, not a nested lazy container. */
+@Composable
+private fun LocationScanDropdown(
+    groups: List<ScanResultGroup>,
+    onOpenBusinessProfile: (ownerDeviceId: String, ownerName: String?, ownerPhotoUrl: String?, businessId: String?) -> Unit,
+    onViewOnMap: (lat: Double, lon: Double, label: String) -> Unit
+) {
+    val byLocation = groups.groupBy { it.originLabel }
+    if (byLocation.isEmpty()) {
+        Box(modifier = Modifier.fillMaxWidth().height(70.dp), contentAlignment = Alignment.Center) {
+            Text("No scans yet. Pick a location, then a tag from SCAN.", color = Color.Gray, fontSize = 11.sp)
+        }
+        return
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        byLocation.forEach { (location, locGroups) ->
+            var expanded by remember(location) { mutableStateOf(false) }
+            ListItem(
+                headlineContent = { Text(location.uppercase(), fontWeight = FontWeight.Bold, fontSize = 13.sp) },
+                supportingContent = { Text("${locGroups.size} tag(s) scanned here", fontSize = 10.sp, color = Color.Gray) },
+                leadingContent = { Icon(Icons.Default.PinDrop, null, modifier = Modifier.size(20.dp)) },
+                trailingContent = { Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null) },
+                modifier = Modifier.clickable { expanded = !expanded }
+            )
+            AnimatedVisibility(visible = expanded) {
+                Column(modifier = Modifier.padding(start = 20.dp)) {
+                    locGroups.forEach { group ->
+                        var tagExpanded by remember(location, group.category) { mutableStateOf(false) }
+                        val hits = group.registeredBusinesses.size + group.discoveryResults.size
+                        ListItem(
+                            headlineContent = { Text(group.category.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                            supportingContent = { Text("$hits found", fontSize = 9.sp, color = Color.Gray) },
+                            trailingContent = {
+                                Icon(if (tagExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, modifier = Modifier.size(16.dp))
+                            },
+                            modifier = Modifier.clickable { tagExpanded = !tagExpanded }
+                        )
+                        AnimatedVisibility(visible = tagExpanded) {
+                            Column(modifier = Modifier.padding(start = 20.dp)) {
+                                group.registeredBusinesses.forEach { biz ->
+                                    ListItem(
+                                        headlineContent = { Text(biz.name, fontSize = 11.sp) },
+                                        supportingContent = { Text("Registered business", fontSize = 9.sp, color = MaterialTheme.colorScheme.primary) },
+                                        modifier = Modifier.clickable {
+                                            val ownerId = biz.ownerDeviceId
+                                            if (!ownerId.isNullOrBlank()) {
+                                                onOpenBusinessProfile(ownerId, biz.ownerName, biz.ownerPhotoUrl, biz.businessId)
+                                            } else {
+                                                biz.latitude?.let { lat -> biz.longitude?.let { lon -> onViewOnMap(lat, lon, biz.name) } }
+                                            }
+                                        }
+                                    )
+                                }
+                                group.discoveryResults.forEach { res ->
+                                    ListItem(
+                                        headlineContent = { Text(res.name, fontSize = 11.sp) },
+                                        supportingContent = { Text(res.address, fontSize = 9.sp, color = Color.Gray) },
+                                        modifier = Modifier.clickable { onViewOnMap(res.latitude, res.longitude, res.name) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Mirrors DisasterAlertCard's content (severity color, magnitude/depth, source link) but as a scrollable Intel list instead of requiring the map. */
+@Composable
+private fun DisasterIntelList(
+    disasters: List<DisasterMarker>,
+    onViewOnMap: (Double, Double, String) -> Unit,
+    onOpenSource: (String) -> Unit
+) {
+    if (disasters.isEmpty()) {
+        Box(modifier = Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+            Text("No active hazards reported.", color = Color.Gray, fontSize = 12.sp)
+        }
+        return
+    }
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        items(disasters, key = { it.id }) { disaster ->
+            var expanded by remember(disaster.id) { mutableStateOf(false) }
+            val severityColor = when (disaster.severity.lowercase()) {
+                "severe", "critical", "high" -> Color(0xFFD32F2F)
+                "moderate", "medium" -> Color(0xFFF57C00)
+                else -> Color(0xFFFBC02D)
+            }
+            ListItem(
+                headlineContent = { Text(disaster.title, fontWeight = FontWeight.Bold, fontSize = 13.sp) },
+                supportingContent = { Text(disaster.locationName, fontSize = 10.sp, color = Color.Gray) },
+                leadingContent = { Icon(Icons.Default.Warning, null, tint = severityColor, modifier = Modifier.size(20.dp)) },
+                trailingContent = { Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null) },
+                modifier = Modifier.clickable { expanded = !expanded }
+            )
+            AnimatedVisibility(visible = expanded) {
+                Column(modifier = Modifier.padding(start = 20.dp, bottom = 8.dp)) {
+                    Text("Severity: ${disaster.severity.uppercase()}", fontSize = 10.sp, color = severityColor, fontWeight = FontWeight.Bold)
+                    disaster.magnitude?.let { Text("Magnitude: M$it", fontSize = 10.sp, color = Color.Gray) }
+                    disaster.depthKm?.let { Text("Depth: ${it}km", fontSize = 10.sp, color = Color.Gray) }
+                    Row(modifier = Modifier.padding(top = 4.dp)) {
+                        Text(
+                            "View on map",
+                            fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { onViewOnMap(disaster.latitude, disaster.longitude, disaster.title) }
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        if (disaster.url.isNotBlank()) {
+                            Text(
+                                "Official source →",
+                                fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable { onOpenSource(disaster.url) }
+                            )
+                        }
+                    }
                 }
             }
         }

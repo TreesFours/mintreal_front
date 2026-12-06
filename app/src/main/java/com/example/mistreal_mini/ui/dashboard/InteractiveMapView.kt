@@ -1029,7 +1029,8 @@ fun InteractiveMapView(
                                         // tactical circles already use.
                                         mapPendingSave = PendingSave(entry.type, entry.label, entry.latitude, entry.longitude, radius = null)
                                         showSaveDialog = true
-                                    }, deviceBearing = if (dashboardViewModel.compassSupported.value) dashboardViewModel.bearing.value else null)
+                                    }, deviceBearing = if (dashboardViewModel.compassSupported.value) dashboardViewModel.bearing.value else null,
+                                    onOpenBusinessProfile = onViewOwnerProfile, onOpenSource = onOpenBrowser)
                                     3 -> ScanTabView(mapViewModel)
                                 }
                             }
