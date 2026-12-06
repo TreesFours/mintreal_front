@@ -247,14 +247,29 @@ fun CelestialObjectCard(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Physical Intel
+                    // Physical Intel -- JPL Horizons' real structured
+                    // physical-body data (mass, radius, rotation, etc.),
+                    // not the flattened description text. Falls back to
+                    // the plain description only when Horizons genuinely
+                    // published nothing structured for this body.
                     Text("PHYSICAL INTEL", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.Gray)
-                    Text(
-                        text = obj.description.ifBlank { "Synchronizing detailed physical metrics..." },
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 4.dp),
-                        lineHeight = 18.sp
-                    )
+                    if (obj.physicalData.isNotEmpty()) {
+                        Column(modifier = Modifier.padding(top = 4.dp)) {
+                            obj.physicalData.forEach { (label, value) ->
+                                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                    Text(label, style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.weight(1f))
+                                    Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = obj.description.ifBlank { "Synchronizing detailed physical metrics..." },
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 4.dp),
+                            lineHeight = 18.sp
+                        )
+                    }
 
                     CELESTIAL_LEARN_MORE_URL[obj.id]?.let { url ->
                         val context = LocalContext.current

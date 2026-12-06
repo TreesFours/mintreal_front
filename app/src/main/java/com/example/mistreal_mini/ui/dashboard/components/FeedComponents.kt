@@ -157,6 +157,13 @@ fun IntelligenceFeedView(
             )
         }
 
+        // Moon phase was already fetched with every weather call and this
+        // composable already existed to render it -- it just had nowhere
+        // calling it on the real dashboard feed until now.
+        item {
+            LocationBanner(weather = weather)
+        }
+
         // --- CATEGORY FILTER CHIPS ---
         item {
             Row(

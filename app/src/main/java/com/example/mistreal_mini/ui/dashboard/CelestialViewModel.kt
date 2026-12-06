@@ -118,7 +118,8 @@ class CelestialViewModel @Inject constructor(
                     description = pos.description ?: "Live position data is temporarily unavailable.",
                     relativeToMoon = pos.relativeToMoon ?: "",
                     isLive = pos.success,
-                    imageUrl = pos.imageUrl
+                    imageUrl = pos.imageUrl,
+                    physicalData = pos.physicalData ?: emptyMap()
                 )
             )
         }
@@ -150,5 +151,6 @@ data class CelestialObject(
     val description: String,
     val relativeToMoon: String,
     val isLive: Boolean = true,
-    val imageUrl: String? = null
+    val imageUrl: String? = null,
+    val physicalData: Map<String, String> = emptyMap()
 )

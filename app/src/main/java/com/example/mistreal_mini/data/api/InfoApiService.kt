@@ -416,7 +416,11 @@ data class CelestialVectorResponse(
     // NASA's separate free Images API, keyed off the body's resolved name.
     val imageUrl: String? = null,
     val relativeToMoon: String? = null,
-    val status: String? = null
+    val status: String? = null,
+    // JPL Horizons' real physical-body parameters (mass, mean radius,
+    // rotation period, etc.) -- astroService.ts already parses and sends
+    // this, it just had no field here to land in before now.
+    val physicalData: Map<String, String>? = null
 )
 
 data class LocationRequest(
