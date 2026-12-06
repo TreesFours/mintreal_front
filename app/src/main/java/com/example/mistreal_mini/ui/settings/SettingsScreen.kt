@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.ShapeDefaults
@@ -1233,6 +1235,58 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.Gray
                         )
+                    }
+
+                    // --- SKY MEASURE (Celestial AR tool) ---
+                    SettingsSection(title = "SKY MEASURE", icon = Icons.Default.Straighten) {
+                        Text(
+                            "The real angular separation between sky objects is always shown. This controls the relatable \"if you held a ruler up\" distance analogy shown alongside it -- not a real astronomical measurement.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.Gray
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("Unit", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            listOf("m" to "Meters", "ft" to "Feet", "mi" to "Miles").forEachIndexed { index, (value, label) ->
+                                SegmentedButton(
+                                    selected = viewModel.skyMeasureUnit.value == value,
+                                    onClick = { viewModel.setSkyMeasureUnit(value) },
+                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 3)
+                                ) { Text(label) }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            "Scale: 1° ≈ ${viewModel.skyMeasureScalePerDegree.value.toInt()} ${viewModel.skyMeasureUnit.value}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.Gray
+                        )
+                        Slider(
+                            value = viewModel.skyMeasureScalePerDegree.value,
+                            onValueChange = { viewModel.setSkyMeasureScalePerDegree(it) },
+                            valueRange = 1f..100f
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Overlay color", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            listOf("#FF00E5FF", "#FFFF5722", "#FF76FF03", "#FFFFEB3B", "#FFFF4081").forEach { hex ->
+                                val color = Color(android.graphics.Color.parseColor(hex))
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(color)
+                                        .border(
+                                            width = if (viewModel.skyMeasureColor.value == hex) 3.dp else 0.dp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            shape = androidx.compose.foundation.shape.CircleShape
+                                        )
+                                        .clickable { viewModel.setSkyMeasureColor(hex) }
+                                )
+                            }
+                        }
                     }
 
                     // --- SECTION 4c: COMMUNITY FEED ---

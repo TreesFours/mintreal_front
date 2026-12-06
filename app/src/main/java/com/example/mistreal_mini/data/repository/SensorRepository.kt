@@ -85,11 +85,17 @@ class SensorRepository @Inject constructor(
                 SensorManager.getOrientation(adjustedRotationMatrix, rotationAngles)
                 val azimuthDegrees = Math.toDegrees(rotationAngles[0].toDouble()).toFloat()
                 val normalizedBearing = (azimuthDegrees + 360) % 360
-                
+                // rotationAngles[1] (pitch) was already being computed here every
+                // frame and simply discarded -- needed for the sky-measuring
+                // overlay to know which way the phone is actually pointed
+                // (up/down), not just its compass heading.
+                val pitchDegrees = Math.toDegrees(rotationAngles[1].toDouble()).toFloat()
+
                 val smoothed = computeSmoothedBearing(normalizedBearing)
                 trySend(OrientationData(
                     bearing = smoothed,
-                    orientation = getOrientationLabel(smoothed)
+                    orientation = getOrientationLabel(smoothed),
+                    pitch = pitchDegrees
                 ))
             }
 
@@ -161,5 +167,10 @@ class SensorRepository @Inject constructor(
 
 data class OrientationData(
     val bearing: Float,
-    val orientation: String
+    val orientation: String,
+    // Degrees above (+) or below (-) the horizontal plane the device is
+    // pointed, from SensorManager.getOrientation's own pitch output --
+    // raw (unsmoothed), unlike bearing, since the sky-measuring overlay
+    // needs a direct, responsive reading, not a damped compass needle.
+    val pitch: Float = 0f
 )

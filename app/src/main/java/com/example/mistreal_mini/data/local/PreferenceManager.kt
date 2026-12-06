@@ -34,6 +34,9 @@ class PreferenceManager @Inject constructor(
     private val IS_PRO_KEY = booleanPreferencesKey("is_pro")
     private val GUARDIAN_ENABLED_KEY = booleanPreferencesKey("guardian_enabled")
     private val YOUTUBE_IN_PLAYER_ENABLED_KEY = booleanPreferencesKey("youtube_in_player_enabled")
+    private val SKY_MEASURE_UNIT_KEY = androidx.datastore.preferences.core.stringPreferencesKey("sky_measure_unit") // "m", "ft", "mi"
+    private val SKY_MEASURE_SCALE_KEY = androidx.datastore.preferences.core.floatPreferencesKey("sky_measure_scale_per_degree")
+    private val SKY_MEASURE_COLOR_KEY = androidx.datastore.preferences.core.stringPreferencesKey("sky_measure_color") // hex ARGB, e.g. "#FF00E5FF"
     private val AI_AUTO_SEND_KEY = booleanPreferencesKey("ai_auto_send_enabled")
     private val VOICE_NOTE_AUTOPLAY_KEY = booleanPreferencesKey("voice_note_autoplay")
     private val EMERGENCY_CONTACTS_KEY = androidx.datastore.preferences.core.stringPreferencesKey("emergency_contacts")
@@ -345,6 +348,26 @@ class PreferenceManager @Inject constructor(
         context.dataStore.edit { preferences ->
             preferences[YOUTUBE_IN_PLAYER_ENABLED_KEY] = enabled
         }
+    }
+
+    // Sky-measuring tool (Celestial AR) -- unit/scale/color are purely
+    // presentational, there's no "correct" default scale since the distance
+    // shown is an analogy, not a physical measurement. 10 units per degree
+    // is just a reasonable starting point to tune from.
+    val skyMeasureUnit: Flow<String> = context.dataStore.data.map { it[SKY_MEASURE_UNIT_KEY] ?: "m" }
+    val skyMeasureScalePerDegree: Flow<Float> = context.dataStore.data.map { it[SKY_MEASURE_SCALE_KEY] ?: 10f }
+    val skyMeasureColor: Flow<String> = context.dataStore.data.map { it[SKY_MEASURE_COLOR_KEY] ?: "#FF00E5FF" }
+
+    suspend fun setSkyMeasureUnit(unit: String) {
+        context.dataStore.edit { it[SKY_MEASURE_UNIT_KEY] = unit }
+    }
+
+    suspend fun setSkyMeasureScalePerDegree(scale: Float) {
+        context.dataStore.edit { it[SKY_MEASURE_SCALE_KEY] = scale }
+    }
+
+    suspend fun setSkyMeasureColor(colorHex: String) {
+        context.dataStore.edit { it[SKY_MEASURE_COLOR_KEY] = colorHex }
     }
 
     val isGodModeEnabled: Flow<Boolean> = context.dataStore.data

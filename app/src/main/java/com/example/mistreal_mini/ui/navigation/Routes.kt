@@ -49,6 +49,8 @@ object Routes {
     const val BROWSER_SETTINGS = "browser_settings"
     const val PLAYER_TEMPLATE = "player?videoId={videoId}"
     const val PLAYER_BASE = "player"
+    const val SKY_MEASURE_TEMPLATE = "sky_measure?bodyId={bodyId}&bodyName={bodyName}"
+    const val SKY_MEASURE_BASE = "sky_measure"
     const val GAME_PLAY_TEMPLATE = "game_play?title={title}&playUrl={playUrl}"
     const val CALL_TEMPLATE = "call?calleeDeviceId={calleeDeviceId}&callId={callId}&callerDeviceId={callerDeviceId}"
     const val CALL_BASE = "call"
@@ -74,6 +76,13 @@ object Routes {
 
     fun player(videoId: String? = null) =
         if (videoId != null) "player?videoId=${encode(videoId)}" else "player"
+
+    fun skyMeasure(bodyId: String? = null, bodyName: String? = null): String {
+        if (bodyId == null) return "sky_measure"
+        var route = "sky_measure?bodyId=${encode(bodyId)}"
+        bodyName?.let { route += "&bodyName=${encode(it)}" }
+        return route
+    }
 
     // section pre-expands the matching SettingsSection (LocalSettingsAccordionState)
     // instead of landing on a long collapsed list -- e.g. settings(section = "BROWSER").

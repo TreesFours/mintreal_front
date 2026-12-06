@@ -65,6 +65,7 @@ fun DashboardScreen(
     onOpenBrowser: (String) -> Unit = {},
     onOpenPlayer: () -> Unit = {},
     onOpenSettings: (section: String?) -> Unit = {},
+    onOpenSkyMeasure: (bodyId: String?, bodyName: String?) -> Unit = { _, _ -> },
     onOpenNeeds: () -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
     feedViewModel: FeedViewModel = hiltViewModel(),
@@ -406,7 +407,8 @@ fun DashboardScreen(
                     onAskAi = {
                         insightContext = it
                         showInsightPopup = true
-                    }
+                    },
+                    onOpenSkyMeasure = onOpenSkyMeasure
                 )
             }
         }

@@ -457,7 +457,8 @@ class MainActivity : FragmentActivity() {
                                 onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) },
                                 onOpenNeeds = { navController.navigate(Routes.NEEDS) },
                                 onOpenPlayer = { navController.navigate(Routes.player()) },
-                                onOpenSettings = { section -> navController.navigate(Routes.settings(section)) }
+                                onOpenSettings = { section -> navController.navigate(Routes.settings(section)) },
+                                onOpenSkyMeasure = { bodyId, bodyName -> navController.navigate(Routes.skyMeasure(bodyId, bodyName)) }
                             )
                         }
                         composable(Routes.LIBRARY_SEARCH) {
@@ -492,6 +493,20 @@ class MainActivity : FragmentActivity() {
                                 initialVideoId = backStackEntry.arguments?.getString("videoId"),
                                 onBack = { navController.popBackStack() },
                                 onOpenSettings = { navController.navigate(Routes.settings(section = "PLAYER")) }
+                            )
+                        }
+                        composable(
+                            Routes.SKY_MEASURE_TEMPLATE,
+                            arguments = listOf(
+                                navArgument("bodyId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                                navArgument("bodyName") { type = NavType.StringType; nullable = true; defaultValue = null }
+                            )
+                        ) { backStackEntry ->
+                            com.example.mistreal_mini.ui.celestial.SkyMeasureScreen(
+                                targetBodyId = backStackEntry.arguments?.getString("bodyId"),
+                                targetBodyName = backStackEntry.arguments?.getString("bodyName"),
+                                onBack = { navController.popBackStack() },
+                                onOpenSettings = { navController.navigate(Routes.settings(section = "SKY MEASURE")) }
                             )
                         }
                         composable(

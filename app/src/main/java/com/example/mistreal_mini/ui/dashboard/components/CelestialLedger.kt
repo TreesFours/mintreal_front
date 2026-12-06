@@ -47,7 +47,8 @@ fun CelestialLedger(
     onRefresh: () -> Unit,
     chatViewModel: ChatViewModel,
     onAskAi: (String) -> Unit,
-    deviceBearing: Float? = null
+    deviceBearing: Float? = null,
+    onOpenSkyMeasure: (bodyId: String?, bodyName: String?) -> Unit = { _, _ -> }
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -56,13 +57,18 @@ fun CelestialLedger(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "CELESTIAL INTEL LEDGER", 
-                style = MaterialTheme.typography.labelSmall, 
+                "CELESTIAL INTEL LEDGER",
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Black,
                 color = MaterialTheme.colorScheme.primary
             )
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Default.Refresh, "Sync Orbitals", modifier = Modifier.size(18.dp))
+            Row {
+                IconButton(onClick = { onOpenSkyMeasure(null, null) }) {
+                    Icon(Icons.Default.Straighten, "Measure sky distance", modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = onRefresh) {
+                    Icon(Icons.Default.Refresh, "Sync Orbitals", modifier = Modifier.size(18.dp))
+                }
             }
         }
 
@@ -83,7 +89,8 @@ fun CelestialLedger(
                         onAskAi = {
                             val prompt = "ORBITAL_INTERROGATION: Provide a tactical summary for ${obj.name}. Status: ${obj.status}, Earth Dist: ${obj.distEarth}, Sky Position: ${obj.relativeToMoon}. Mention any notable physical data: ${obj.description}"
                             onAskAi(prompt)
-                        }
+                        },
+                        onMeasure = { onOpenSkyMeasure(obj.id, obj.name) }
                     )
                 }
             }
@@ -120,7 +127,8 @@ fun resolveCelestialIcon(id: String, name: String, category: String? = null): St
 fun CelestialObjectCard(
     obj: CelestialObject,
     onAskAi: () -> Unit,
-    deviceBearing: Float? = null
+    deviceBearing: Float? = null,
+    onMeasure: () -> Unit = {}
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -174,6 +182,14 @@ fun CelestialObjectCard(
                 
                 IconButton(onClick = onAskAi) {
                     Icon(Icons.Default.Psychology, "AI Interrogate", tint = MaterialTheme.colorScheme.primary)
+                }
+
+                // Distinct from the AI button -- opens the live AR sky
+                // overlay with THIS body's real position already anchored,
+                // more descriptive than the plain-text "visible in the
+                // night sky" status above.
+                IconButton(onClick = onMeasure) {
+                    Icon(Icons.Default.Straighten, "Measure this body", tint = MaterialTheme.colorScheme.primary)
                 }
                 
                 IconButton(onClick = { isExpanded = !isExpanded }) {

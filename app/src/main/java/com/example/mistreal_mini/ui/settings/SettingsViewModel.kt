@@ -209,6 +209,15 @@ class SettingsViewModel @Inject constructor(
     private val _isYoutubeInPlayerEnabled = mutableStateOf(true)
     val isYoutubeInPlayerEnabled: State<Boolean> = _isYoutubeInPlayerEnabled
 
+    private val _skyMeasureUnit = mutableStateOf("m")
+    val skyMeasureUnit: State<String> = _skyMeasureUnit
+
+    private val _skyMeasureScalePerDegree = mutableStateOf(10f)
+    val skyMeasureScalePerDegree: State<Float> = _skyMeasureScalePerDegree
+
+    private val _skyMeasureColor = mutableStateOf("#FF00E5FF")
+    val skyMeasureColor: State<String> = _skyMeasureColor
+
     private val _godModeTask = mutableStateOf("")
     val godModeTask: State<String> = _godModeTask
 
@@ -270,6 +279,15 @@ class SettingsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             preferenceManager.isYoutubeInPlayerEnabled.collect { _isYoutubeInPlayerEnabled.value = it }
+        }
+        viewModelScope.launch {
+            preferenceManager.skyMeasureUnit.collect { _skyMeasureUnit.value = it }
+        }
+        viewModelScope.launch {
+            preferenceManager.skyMeasureScalePerDegree.collect { _skyMeasureScalePerDegree.value = it }
+        }
+        viewModelScope.launch {
+            preferenceManager.skyMeasureColor.collect { _skyMeasureColor.value = it }
         }
         viewModelScope.launch {
             preferenceManager.godModeTask.collect { _godModeTask.value = it }
@@ -1116,6 +1134,21 @@ class SettingsViewModel @Inject constructor(
     fun setYoutubeInPlayerEnabled(enabled: Boolean) {
         _isYoutubeInPlayerEnabled.value = enabled
         viewModelScope.launch { preferenceManager.setYoutubeInPlayerEnabled(enabled) }
+    }
+
+    fun setSkyMeasureUnit(unit: String) {
+        _skyMeasureUnit.value = unit
+        viewModelScope.launch { preferenceManager.setSkyMeasureUnit(unit) }
+    }
+
+    fun setSkyMeasureScalePerDegree(scale: Float) {
+        _skyMeasureScalePerDegree.value = scale
+        viewModelScope.launch { preferenceManager.setSkyMeasureScalePerDegree(scale) }
+    }
+
+    fun setSkyMeasureColor(colorHex: String) {
+        _skyMeasureColor.value = colorHex
+        viewModelScope.launch { preferenceManager.setSkyMeasureColor(colorHex) }
     }
 
     fun setGodModeTask(task: String) {

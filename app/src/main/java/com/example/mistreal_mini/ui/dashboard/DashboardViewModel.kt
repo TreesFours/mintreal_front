@@ -40,6 +40,9 @@ class DashboardViewModel @Inject constructor(
     private val _orientation = mutableStateOf("N")
     val orientation: State<String> = _orientation
 
+    private val _pitch = mutableStateOf(0f)
+    val pitch: State<Float> = _pitch
+
     private val _compassAccuracy = mutableStateOf(0)
     val compassAccuracy: State<Int> = _compassAccuracy
 
@@ -77,6 +80,7 @@ class DashboardViewModel @Inject constructor(
             sensorRepository.getOrientationFlow().collect { data ->
                 _bearing.value = data.bearing
                 _orientation.value = data.orientation
+                _pitch.value = data.pitch
             }
         }
         viewModelScope.launch {
