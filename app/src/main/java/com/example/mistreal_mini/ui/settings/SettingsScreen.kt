@@ -47,13 +47,15 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    // Deep-links a gear button straight to the relevant section instead of
+    // landing on a long collapsed list every time -- e.g. Routes.settings(section = "SOCIAL").
+    sectionToExpand: String? = null,
     onUpgradeClick: () -> Unit = {}, 
     onConnectionsClick: () -> Unit = {},
     onBusinessHubClick: () -> Unit = {},
     onGuardianAlertsClick: () -> Unit = {},
     onWatchHostClick: () -> Unit = {},
     onWatchViewerClick: () -> Unit = {},
-    onBrowserSettingsClick: () -> Unit = {},
     onMarketClick: () -> Unit = {},
     onGamesClick: () -> Unit = {},
     onHeartRateClick: () -> Unit = {},
@@ -227,7 +229,7 @@ fun SettingsScreen(
                 detectTapGestures(onTap = { focusManager.clearFocus() })
             }
         ) { padding ->
-            val accordionState = remember { mutableStateOf<String?>("TACTICAL IDENTITY") }
+            val accordionState = remember { mutableStateOf<String?>(sectionToExpand ?: "TACTICAL IDENTITY") }
             androidx.compose.runtime.CompositionLocalProvider(LocalSettingsAccordionState provides accordionState) {
             SelectionContainer {
                 Column(
@@ -1199,11 +1201,38 @@ fun SettingsScreen(
                             color = Color.Gray
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Button(onClick = onBrowserSettingsClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp)) {
-                            Icon(Icons.Default.Settings, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("BROWSER / PROXY SETTINGS")
+                        // Was a button navigating away to a separate,
+                        // disconnected screen (Routes.BROWSER_SETTINGS) --
+                        // now inline, same ViewModel/logic, actually living
+                        // in the consolidated Settings hub.
+                        com.example.mistreal_mini.ui.browser.BrowserProxySettingsContent()
+                    }
+
+                    // --- SOCIAL (feature options, distinct from SOCIAL CHANNELS'
+                    // account linking above) ---
+                    SettingsSection(title = "SOCIAL", icon = Icons.Default.VideoLibrary) {
+                        Text(
+                            "Curated YouTube videos used to show up mixed into the Socials feed itself -- they now live in their own Player screen instead, reached from a button in Socials.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.Gray
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Text("Show curated YouTube videos in Player", modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = viewModel.isYoutubeInPlayerEnabled.value,
+                                onCheckedChange = { viewModel.setYoutubeInPlayerEnabled(it) }
+                            )
                         }
+                    }
+
+                    // --- PLAYER ---
+                    SettingsSection(title = "PLAYER", icon = Icons.Default.PlayCircle) {
+                        Text(
+                            "The Player screen hosts YouTube clips and other video/audio content, reached from Socials and the Intelligence feed. The curated-video toggle for it lives under SOCIAL above, since that's the same content either entry point shows.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.Gray
+                        )
                     }
 
                     // --- SECTION 4c: COMMUNITY FEED ---

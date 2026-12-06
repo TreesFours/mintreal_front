@@ -33,6 +33,7 @@ class PreferenceManager @Inject constructor(
     private val AUTO_REPLY_DELAY_KEY = androidx.datastore.preferences.core.intPreferencesKey("auto_reply_delay")
     private val IS_PRO_KEY = booleanPreferencesKey("is_pro")
     private val GUARDIAN_ENABLED_KEY = booleanPreferencesKey("guardian_enabled")
+    private val YOUTUBE_IN_PLAYER_ENABLED_KEY = booleanPreferencesKey("youtube_in_player_enabled")
     private val AI_AUTO_SEND_KEY = booleanPreferencesKey("ai_auto_send_enabled")
     private val VOICE_NOTE_AUTOPLAY_KEY = booleanPreferencesKey("voice_note_autoplay")
     private val EMERGENCY_CONTACTS_KEY = androidx.datastore.preferences.core.stringPreferencesKey("emergency_contacts")
@@ -330,6 +331,21 @@ class PreferenceManager @Inject constructor(
         .map { preferences ->
             preferences[DEEP_ANALYSIS_ENABLED_KEY] ?: false
         }
+
+    // Curated YouTube videos (GET /api/feed/youtube) used to be merged
+    // straight into the Socials feed; now they only ever show up in the
+    // dedicated Player screen -- this toggle controls whether PlayerViewModel
+    // fetches them at all.
+    val isYoutubeInPlayerEnabled: Flow<Boolean> = context.dataStore.data
+        .map { preferences ->
+            preferences[YOUTUBE_IN_PLAYER_ENABLED_KEY] ?: true
+        }
+
+    suspend fun setYoutubeInPlayerEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[YOUTUBE_IN_PLAYER_ENABLED_KEY] = enabled
+        }
+    }
 
     val isGodModeEnabled: Flow<Boolean> = context.dataStore.data
         .map { preferences ->

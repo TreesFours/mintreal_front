@@ -4,6 +4,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,25 +30,37 @@ fun SocialPagerView(
     deviceId: String,
     isLoading: Boolean = false,
     onAuthorClick: (String) -> Unit = {},
-    onVoiceAsk: () -> Unit = {}
+    onVoiceAsk: () -> Unit = {},
+    // Had zero settings/options entry point of any kind before this --
+    // the curated-video player used to live inline in this feed; now it's
+    // its own screen (PlayerScreen) reached from here instead.
+    onOpenPlayer: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
-    if (isLoading) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(modifier = Modifier.size(48.dp), strokeWidth = 4.dp)
-                Spacer(modifier = Modifier.height(16.dp))
-                Text("SCANNING ENCRYPTED FEEDS...", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.End
+        ) {
+            IconButton(onClick = onOpenPlayer) { Icon(Icons.Default.PlayCircle, contentDescription = "Open player") }
+            IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, contentDescription = "Social settings") }
+        }
+        if (isLoading) {
+            Box(modifier = Modifier.fillMaxSize().weight(1f), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(modifier = Modifier.size(48.dp), strokeWidth = 4.dp)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("SCANNING ENCRYPTED FEEDS...", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+                }
             }
-        }
-    } else if (posts.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No social intelligence found in this sector.", color = Color.Gray)
-        }
-    } else {
-        val pagerState = rememberPagerState(pageCount = { posts.size })
-        val coroutineScope = rememberCoroutineScope()
+        } else if (posts.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().weight(1f), contentAlignment = Alignment.Center) {
+                Text("No social intelligence found in this sector.", color = Color.Gray)
+            }
+        } else {
+            val pagerState = rememberPagerState(pageCount = { posts.size })
+            val coroutineScope = rememberCoroutineScope()
 
-        Column(modifier = Modifier.fillMaxSize()) {
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.weight(1f),

@@ -19,6 +19,7 @@ object Routes {
     const val CONNECTIONS = "connections"
     const val DASHBOARD = "dashboard"
     const val DASHBOARD_TEMPLATE = "dashboard?startTab={startTab}"
+    const val SETTINGS_TEMPLATE = "settings?section={section}"
     const val SETTINGS = "settings"
     const val NEEDS = "needs"
     const val PENDING_REVIEWS = "pending_reviews"
@@ -46,6 +47,8 @@ object Routes {
     const val LIBRARY_SEARCH = "library_search"
     const val BROWSER_TEMPLATE = "browser?url={url}"
     const val BROWSER_SETTINGS = "browser_settings"
+    const val PLAYER_TEMPLATE = "player?videoId={videoId}"
+    const val PLAYER_BASE = "player"
     const val GAME_PLAY_TEMPLATE = "game_play?title={title}&playUrl={playUrl}"
     const val CALL_TEMPLATE = "call?calleeDeviceId={calleeDeviceId}&callId={callId}&callerDeviceId={callerDeviceId}"
     const val CALL_BASE = "call"
@@ -68,6 +71,14 @@ object Routes {
 
     fun browser(url: String? = null) =
         if (url != null) "browser?url=${encode(url)}" else "browser"
+
+    fun player(videoId: String? = null) =
+        if (videoId != null) "player?videoId=${encode(videoId)}" else "player"
+
+    // section pre-expands the matching SettingsSection (LocalSettingsAccordionState)
+    // instead of landing on a long collapsed list -- e.g. settings(section = "BROWSER").
+    fun settings(section: String? = null) =
+        if (section != null) "settings?section=${encode(section)}" else "settings"
 
     fun ownerProfile(
         deviceId: String,

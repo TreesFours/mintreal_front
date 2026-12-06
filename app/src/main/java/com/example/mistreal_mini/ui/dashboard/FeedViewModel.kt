@@ -80,11 +80,9 @@ class FeedViewModel @Inject constructor(
             supervisorScope {
                 val intelDeferred = async { fetchIntelligence(fastLoad = !forceRefresh, refresh = forceRefresh) }
                 val socialDeferred = async { syncSocials(deviceId) }
-                val youtubeDeferred = async { loadYoutubeVideos() }
                 val sosDeferred = async { fetchNearbySos(deviceId) }
                 intelDeferred.await()
                 socialDeferred.await()
-                youtubeDeferred.await()
                 sosDeferred.await()
             }
             _isLoading.value = false
@@ -117,20 +115,6 @@ class FeedViewModel @Inject constructor(
                 // informational safety content, not routine news.
                 _newsArticles.addAll(0, sosArticles)
                 _interleavedFeed.addAll(0, sosArticles)
-            }
-        } catch (e: Exception) {
-            // Best-effort enrichment — never block the rest of the feed.
-        }
-    }
-
-    private suspend fun loadYoutubeVideos() {
-        try {
-            val videos = infoRepository.getYoutubeVideos()
-            if (videos.isNotEmpty()) {
-                // Dedupe against anything already in the list (re-fetches on
-                // a pull-to-refresh shouldn't duplicate the same cached videos).
-                val existingIds = _socialPosts.map { it.id }.toSet()
-                _socialPosts.addAll(videos.filter { it.id !in existingIds })
             }
         } catch (e: Exception) {
             // Best-effort enrichment — never block the rest of the feed.

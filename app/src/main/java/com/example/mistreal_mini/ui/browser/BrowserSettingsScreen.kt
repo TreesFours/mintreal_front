@@ -17,12 +17,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
  * androidx.webkit's ProxyController (BrowserViewModel.applyProxyFromSettings),
  * not a system-wide VPN. Nothing outside the browser screen is affected.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+// Was a standalone screen (Routes.BROWSER_SETTINGS), disconnected from the
+// real consolidated Settings hub -- now inlined as SettingsScreen.kt's
+// "BROWSER" SettingsSection, same ViewModel/logic, just without the
+// Scaffold/TopAppBar chrome a nested section doesn't need. Routes.BROWSER_SETTINGS
+// still works (nothing navigates there anymore, but nothing broke either).
 @Composable
-fun BrowserSettingsScreen(
-    onBack: () -> Unit,
-    viewModel: BrowserSettingsViewModel = hiltViewModel()
-) {
+fun BrowserProxySettingsContent(viewModel: BrowserSettingsViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsState()
     var type by remember { mutableStateOf(settings.type) }
     var host by remember { mutableStateOf(settings.host) }
@@ -42,17 +43,7 @@ fun BrowserSettingsScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Browser Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                }
-            )
-        }
-    ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize().padding(16.dp)) {
+    Column(modifier = Modifier.fillMaxWidth()) {
             Text("Proxy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -101,6 +92,25 @@ fun BrowserSettingsScreen(
             ) {
                 Text("Save")
             }
+    }
+}
+
+/** Thin wrapper kept for Routes.BROWSER_SETTINGS -- nothing navigates here anymore (see BrowserScreen's gear button / SettingsScreen's inline BROWSER section), but the route still works if anything else ever needs a full-screen version. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BrowserSettingsScreen(onBack: () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Browser Settings") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                }
+            )
+        }
+    ) { padding ->
+        Column(modifier = Modifier.padding(padding).fillMaxSize().padding(16.dp)) {
+            BrowserProxySettingsContent()
         }
     }
 }

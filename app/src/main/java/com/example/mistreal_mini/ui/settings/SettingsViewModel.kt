@@ -206,6 +206,9 @@ class SettingsViewModel @Inject constructor(
     private val _isGodModeEnabled = mutableStateOf(false)
     val isGodModeEnabled: State<Boolean> = _isGodModeEnabled
 
+    private val _isYoutubeInPlayerEnabled = mutableStateOf(true)
+    val isYoutubeInPlayerEnabled: State<Boolean> = _isYoutubeInPlayerEnabled
+
     private val _godModeTask = mutableStateOf("")
     val godModeTask: State<String> = _godModeTask
 
@@ -264,6 +267,9 @@ class SettingsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             preferenceManager.isGodModeEnabled.collect { _isGodModeEnabled.value = it }
+        }
+        viewModelScope.launch {
+            preferenceManager.isYoutubeInPlayerEnabled.collect { _isYoutubeInPlayerEnabled.value = it }
         }
         viewModelScope.launch {
             preferenceManager.godModeTask.collect { _godModeTask.value = it }
@@ -1105,6 +1111,11 @@ class SettingsViewModel @Inject constructor(
     fun setGodModeEnabled(enabled: Boolean) {
         _isGodModeEnabled.value = enabled
         viewModelScope.launch { preferenceManager.setGodModeEnabled(enabled) }
+    }
+
+    fun setYoutubeInPlayerEnabled(enabled: Boolean) {
+        _isYoutubeInPlayerEnabled.value = enabled
+        viewModelScope.launch { preferenceManager.setYoutubeInPlayerEnabled(enabled) }
     }
 
     fun setGodModeTask(task: String) {

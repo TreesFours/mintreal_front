@@ -455,7 +455,9 @@ class MainActivity : FragmentActivity() {
                                 onOpenChat = { navController.navigate(Routes.chat()) },
                                 onOpenLibrarySearch = { navController.navigate(Routes.LIBRARY_SEARCH) },
                                 onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) },
-                                onOpenNeeds = { navController.navigate(Routes.NEEDS) }
+                                onOpenNeeds = { navController.navigate(Routes.NEEDS) },
+                                onOpenPlayer = { navController.navigate(Routes.player()) },
+                                onOpenSettings = { section -> navController.navigate(Routes.settings(section)) }
                             )
                         }
                         composable(Routes.LIBRARY_SEARCH) {
@@ -471,7 +473,10 @@ class MainActivity : FragmentActivity() {
                             com.example.mistreal_mini.ui.browser.BrowserScreen(
                                 initialUrl = backStackEntry.arguments?.getString("url"),
                                 onBack = { navController.popBackStack() },
-                                onOpenSettings = { navController.navigate(Routes.BROWSER_SETTINGS) }
+                                // Was the disconnected BROWSER_SETTINGS
+                                // screen -- now opens the real Settings hub,
+                                // pre-expanded to the inline BROWSER section.
+                                onOpenSettings = { navController.navigate(Routes.settings(section = "BROWSER")) }
                             )
                         }
                         composable(Routes.BROWSER_SETTINGS) {
@@ -479,8 +484,22 @@ class MainActivity : FragmentActivity() {
                                 onBack = { navController.popBackStack() }
                             )
                         }
-                        composable(Routes.SETTINGS) {
+                        composable(
+                            Routes.PLAYER_TEMPLATE,
+                            arguments = listOf(navArgument("videoId") { type = NavType.StringType; nullable = true; defaultValue = null })
+                        ) { backStackEntry ->
+                            com.example.mistreal_mini.ui.player.PlayerScreen(
+                                initialVideoId = backStackEntry.arguments?.getString("videoId"),
+                                onBack = { navController.popBackStack() },
+                                onOpenSettings = { navController.navigate(Routes.settings(section = "PLAYER")) }
+                            )
+                        }
+                        composable(
+                            Routes.SETTINGS_TEMPLATE,
+                            arguments = listOf(navArgument("section") { type = NavType.StringType; nullable = true; defaultValue = null })
+                        ) { backStackEntry ->
                             SettingsScreen(
+                                sectionToExpand = backStackEntry.arguments?.getString("section"),
                                 onBack = { navController.popBackStack() },
                                 onUpgradeClick = { navController.navigate(Routes.SUBSCRIPTION) },
                                 onConnectionsClick = { navController.navigate(Routes.CONNECTIONS) },
@@ -488,7 +507,6 @@ class MainActivity : FragmentActivity() {
                                 onGuardianAlertsClick = { navController.navigate(Routes.GUARDIAN_ALERTS) },
                                 onWatchHostClick = { navController.navigate(Routes.WATCH_HOST_BASE) },
                                 onWatchViewerClick = { navController.navigate(Routes.WATCH_VIEWER_BASE) },
-                                onBrowserSettingsClick = { navController.navigate(Routes.BROWSER_SETTINGS) },
                                 onMarketClick = { navController.navigate(Routes.MARKET) },
                                 onGamesClick = { navController.navigate(Routes.GAMES) },
                                 onHeartRateClick = { navController.navigate(Routes.HEART_RATE) },
@@ -529,7 +547,8 @@ class MainActivity : FragmentActivity() {
                                 onCallClick = { deviceId -> navController.navigate(Routes.outgoingCall(deviceId)) },
                                 onGoLive = { navController.navigate(Routes.watchHost()) },
                                 onWatchLive = { sessionId -> navController.navigate(Routes.watchViewer(sessionId)) },
-                                onOpenSocialConnections = { navController.navigate(Routes.CONNECTIONS) }
+                                onOpenSocialConnections = { navController.navigate(Routes.CONNECTIONS) },
+                                onOpenSettings = { section -> navController.navigate(Routes.settings(section)) }
                             )
                         }
                         composable(Routes.MARKET) {

@@ -59,6 +59,7 @@ fun OwnerProfileScreen(
     onGoLive: () -> Unit = {},
     onWatchLive: (sessionId: String) -> Unit = {},
     onOpenSocialConnections: () -> Unit = {},
+    onOpenSettings: (section: String?) -> Unit = {},
     viewModel: ReviewViewModel = hiltViewModel(),
     needsViewModel: NeedsViewModel = hiltViewModel()
 ) {
@@ -114,6 +115,9 @@ fun OwnerProfileScreen(
                     if (isOwnProfile) {
                         IconButton(onClick = { isEditingProfile = !isEditingProfile }) {
                             Icon(if (isEditingProfile) Icons.Default.Check else Icons.Default.Edit, contentDescription = "Edit Profile")
+                        }
+                        IconButton(onClick = { onOpenSettings("TACTICAL IDENTITY") }) {
+                            Icon(Icons.Default.Settings, contentDescription = "Settings")
                         }
                     } else {
                         IconButton(onClick = { onCallClick(revieweeDeviceId) }) {

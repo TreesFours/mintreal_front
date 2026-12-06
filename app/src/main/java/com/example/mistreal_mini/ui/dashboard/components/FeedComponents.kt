@@ -113,7 +113,8 @@ fun IntelligenceFeedView(
     onRefresh: () -> Unit,
     onOrbitalClick: () -> Unit,
     onSearchLibraryClick: () -> Unit = {},
-    onOpenBrowser: (String) -> Unit = {}
+    onOpenBrowser: (String) -> Unit = {},
+    onOpenPlayer: () -> Unit = {}
 ) {
     var showIntelPopup by remember { mutableStateOf<Article?>(null) }
 
@@ -146,6 +147,14 @@ fun IntelligenceFeedView(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("$orientation · ${bearing.toInt()}°", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
+                }
+            }
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = onOpenPlayer) {
+                    Icon(Icons.Default.PlayCircle, contentDescription = "Open player")
                 }
             }
         }

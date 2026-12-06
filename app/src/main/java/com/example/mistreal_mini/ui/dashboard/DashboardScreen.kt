@@ -63,6 +63,8 @@ fun DashboardScreen(
     onOpenChat: () -> Unit = {},
     onOpenLibrarySearch: () -> Unit = {},
     onOpenBrowser: (String) -> Unit = {},
+    onOpenPlayer: () -> Unit = {},
+    onOpenSettings: (section: String?) -> Unit = {},
     onOpenNeeds: () -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
     feedViewModel: FeedViewModel = hiltViewModel(),
@@ -303,7 +305,8 @@ fun DashboardScreen(
                         onRefresh = { feedViewModel.loadFeed(deviceId, forceRefresh = true) },
                         onOrbitalClick = { showFullSolarSystem = true },
                         onSearchLibraryClick = onOpenLibrarySearch,
-                        onOpenBrowser = onOpenBrowser
+                        onOpenBrowser = onOpenBrowser,
+                        onOpenPlayer = onOpenPlayer
                     )
                     selectedTab == 1 -> InteractiveMapView(
                         location = weather?.location ?: "Sector Unknown",
@@ -337,7 +340,9 @@ fun DashboardScreen(
                         deviceId = deviceId,
                         isLoading = feedViewModel.isLoading.value,
                         onAuthorClick = onAuthorProfileClick,
-                        onVoiceAsk = { showQuickVoiceAsk = true }
+                        onVoiceAsk = { showQuickVoiceAsk = true },
+                        onOpenPlayer = onOpenPlayer,
+                        onOpenSettings = { onOpenSettings("SOCIAL") }
                     )
                     selectedTab == dispatchIndex -> DispatchCenterView(
                         deviceId = deviceId,
