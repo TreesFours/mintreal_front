@@ -37,6 +37,14 @@ fun YoutubePlayerWebView(videoId: String, modifier: Modifier = Modifier) {
                 // configuration error" overlay, which reads like an app bug
                 // but is really just a missing WebView setting.
                 settings.domStorageEnabled = true
+                // The two settings that fixed this exact class of bug twice
+                // already this session (InteractiveMapView's main map,
+                // DisasterAlertCard's mini-map) -- databaseEnabled plus a
+                // real browser UA, since the IFrame player's own internal
+                // state can depend on both and the stock WebView UA string
+                // gets a degraded experience from some embed hosts.
+                settings.databaseEnabled = true
+                settings.userAgentString = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 MistrealApp/1.0"
                 webChromeClient = WebChromeClient()
                 // There was previously no WebViewClient at all here -- any
                 // load failure (and this embed gets reloaded from scratch on
