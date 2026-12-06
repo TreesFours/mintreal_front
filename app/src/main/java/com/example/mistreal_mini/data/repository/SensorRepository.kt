@@ -19,6 +19,21 @@ class SensorRepository @Inject constructor(
     private val smoothingFactor = 0.15f
     private var lastBearing = 0f
 
+    /**
+     * Some devices (budget models especially) genuinely have no
+     * magnetometer, or a rotation-vector sensor but no raw magnetic field
+     * sensor as a fallback. getOrientationFlow() silently never emits in
+     * that case -- there was no hardware check anywhere, so compassSupported
+     * was hardcoded true regardless of the real device, leaving the UI
+     * stuck showing a frozen 0 degrees bearing forever with no explanation.
+     */
+    fun hasOrientationSensors(): Boolean {
+        val rotationVector = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val accel = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val mag = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+        return rotationVector != null || (accel != null && mag != null)
+    }
+
     fun getOrientationFlow(): Flow<OrientationData> = callbackFlow {
         val rotationAngles = FloatArray(3)
         val accelerometerReading = FloatArray(3)

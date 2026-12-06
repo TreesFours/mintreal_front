@@ -55,16 +55,24 @@ class DashboardViewModel @Inject constructor(
     private val _compassSupported = mutableStateOf(true)
     val compassSupported: State<Boolean> = _compassSupported
 
+    private val _compassUnsupportedReason = mutableStateOf<String?>(null)
+    val compassUnsupportedReason: State<String?> = _compassUnsupportedReason
+
     private val _unreadMessagesCount = androidx.compose.runtime.mutableIntStateOf(0)
     val unreadMessagesCount: State<Int> = _unreadMessagesCount
 
     val currentPersona = preferenceManager.aiPersona
 
     init {
+        _compassSupported.value = sensorRepository.hasOrientationSensors()
+        if (!_compassSupported.value) {
+            _compassUnsupportedReason.value = "This device doesn't have the sensors (magnetometer/rotation vector) compass direction needs -- that's a hardware limit, not an app bug."
+        }
         startSensorCollection()
     }
 
     private fun startSensorCollection() {
+        if (!_compassSupported.value) return
         viewModelScope.launch {
             sensorRepository.getOrientationFlow().collect { data ->
                 _bearing.value = data.bearing

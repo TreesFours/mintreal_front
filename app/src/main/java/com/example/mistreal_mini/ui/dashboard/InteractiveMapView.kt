@@ -809,6 +809,30 @@ fun InteractiveMapView(
                             Icon(Icons.Default.Navigation, null, modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = -dashboardViewModel.bearing.value }, tint = Color.White)
                             Text("${dashboardViewModel.bearing.value.toInt()}°", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
+                    } else {
+                        // Was just silently hidden with no explanation --
+                        // compassSupported used to be hardcoded true
+                        // regardless of real hardware, so this state was
+                        // unreachable before; now it reflects a genuine
+                        // missing magnetometer/rotation-vector sensor.
+                        Row(
+                            modifier = Modifier.align(Alignment.TopEnd)
+                                .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                .padding(8.dp)
+                                .clickable {
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            dashboardViewModel.compassUnsupportedReason.value
+                                                ?: "Compass not supported on this device."
+                                        )
+                                    }
+                                },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Navigation, null, modifier = Modifier.size(16.dp), tint = Color.Gray)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("N/A", color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
 
                     FloatingActionButton(

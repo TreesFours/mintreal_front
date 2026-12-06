@@ -239,15 +239,27 @@ fun TargetingControls(
 @Composable
 fun ScanTabView(viewModel: TacticalMapViewModel) {
     val categories = listOf("restaurant", "cafe", "atm", "hospital", "police", "pharmacy", "gas_station", "government")
-    val activeCategories = viewModel.discoveryResults.map { it.category.lowercase() }.toSet()
-    
+    // Was "is this category active ANYWHERE" (viewModel.discoveryResults
+    // globally) -- scanning "restaurant" at one pin then another merged
+    // both into the same list, and clearing one cleared both. Now scoped
+    // to the one location a scan would actually center on right now.
+    val originLabel = viewModel.currentScanOriginLabel()
+    val activeCategoriesHere = viewModel.scanGroups
+        .filter { it.originLabel == originLabel }
+        .map { it.category.lowercase() }
+        .toSet()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(8.dp)
             .padding(bottom = 72.dp)
     ) {
-        Text("SELECT SCAN FREQUENCY", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+        Text(
+            if (originLabel != null) "SCANNING AROUND: ${originLabel.uppercase()}" else "SELECT SCAN FREQUENCY",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.Gray
+        )
         Spacer(modifier = Modifier.height(8.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -255,18 +267,12 @@ fun ScanTabView(viewModel: TacticalMapViewModel) {
             crossAxisSpacing = 8.dp
         ) {
             categories.forEach { cat ->
-                val isSelected = activeCategories.contains(cat)
+                val isSelected = activeCategoriesHere.contains(cat)
                 FilterChip(
                     selected = isSelected,
                     onClick = {
-                        // Was clearAllDiscoveryData() -- deselecting one
-                        // active category (e.g. "restaurant" while "cafe" is
-                        // also active) wiped every category's results, not
-                        // just this one, so every chip went dark together.
-                        // clearDiscoveryCategory already existed in the
-                        // ViewModel for exactly this, just never wired here.
-                        if (isSelected) {
-                            viewModel.clearDiscoveryCategory(cat)
+                        if (isSelected && originLabel != null) {
+                            viewModel.clearDiscoveryCategory(cat, originLabel)
                         } else {
                             viewModel.fetchDiscoveryData(cat)
                         }

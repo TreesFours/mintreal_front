@@ -81,6 +81,15 @@ class TacticalMapViewModel @Inject constructor(
     private val _discoveryError = mutableStateOf<String?>(null)
     val discoveryError: State<String?> = _discoveryError
 
+    // location+tag -> that scan's own results, so the Intel tab can show
+    // "this pin found these businesses for this tag" instead of one global
+    // merged list. Keyed by "$originLabel::$category". _discoveryResults /
+    // _registeredBusinesses above are left untouched -- they're still what
+    // the map itself renders (every scanned location overlaid together is
+    // fine there); this is purely an organizational view over the same data.
+    private val _scanGroups = mutableStateMapOf<String, ScanResultGroup>()
+    val scanGroups: List<ScanResultGroup> get() = _scanGroups.values.toList()
+
     fun clearDiscoveryError() {
         _discoveryError.value = null
     }
@@ -342,13 +351,23 @@ class TacticalMapViewModel @Inject constructor(
         tacticalRepository.removeIntelItem(entry)
     }
 
-    fun fetchDiscoveryData(category: String) {
-        // Search from the drawn tactical circle — its own center/radius, not
-        // _mapFocusCoords, which can diverge from it (e.g. a circle averaged
-        // from several selected pins never updates _mapFocusCoords). This is
-        // what makes the scan actually reflect "what's being checked."
+    // Search from the drawn tactical circle — its own center/radius, not
+    // _mapFocusCoords, which can diverge from it (e.g. a circle averaged
+    // from several selected pins never updates _mapFocusCoords). This is
+    // what makes the scan actually reflect "what's being checked."
+    private fun resolveScanOrigin(): Pair<Double, Double>? {
         val circle = tacticalCircle.value
-        val coords = circle?.let { it.latitude to it.longitude } ?: _mapFocusCoords.value
+        return circle?.let { it.latitude to it.longitude } ?: _mapFocusCoords.value
+    }
+
+    /** Human label for whatever location a scan right now would center on, or null if nothing's focused yet. */
+    fun currentScanOriginLabel(): String? {
+        val coords = resolveScanOrigin() ?: return null
+        return _mapLocation.value ?: "Pin (%.4f, %.4f)".format(coords.first, coords.second)
+    }
+
+    fun fetchDiscoveryData(category: String) {
+        val coords = resolveScanOrigin()
         if (coords == null) {
             // Was a silent no-op — tapping a SCAN chip (restaurant/cafe/etc.)
             // before ever focusing the map on a location did nothing at all,
@@ -357,6 +376,9 @@ class TacticalMapViewModel @Inject constructor(
             _discoveryError.value = "Tap a location on the map first, then pick a category to scan around it."
             return
         }
+        val originLabel = _mapLocation.value ?: "Pin (%.4f, %.4f)".format(coords.first, coords.second)
+        val groupKey = "$originLabel::$category"
+        val circle = tacticalCircle.value
         val radius = circle?.radius ?: 2000.0
         _isMapLoading.value = true
         _discoveryError.value = null
@@ -370,6 +392,10 @@ class TacticalMapViewModel @Inject constructor(
                         !_registeredBusinesses.any { it.businessId == rb.businessId }
                     }
                     _registeredBusinesses.addAll(newBusinesses)
+                    val existing = _scanGroups[groupKey]
+                    val merged = (existing?.registeredBusinesses.orEmpty() + newBusinesses).distinctBy { it.businessId }
+                    _scanGroups[groupKey] = (existing ?: ScanResultGroup(coords.first, coords.second, originLabel, category))
+                        .copy(registeredBusinesses = merged)
                 }
                 is Resource.Error -> Timber.e("Registered business fetch for map error: ${result.message}")
                 else -> {}
@@ -378,10 +404,14 @@ class TacticalMapViewModel @Inject constructor(
         viewModelScope.launch {
             when (val result = infoRepository.getNearbyPlaces(coords.first, coords.second, radius, category)) {
                 is Resource.Success -> {
-                    val newResults = result.data?.filter { nr -> 
+                    val newResults = result.data?.filter { nr ->
                         !_discoveryResults.any { dr -> dr.name == nr.name && dr.category == nr.category }
                     } ?: emptyList()
                     _discoveryResults.addAll(newResults)
+                    val existing = _scanGroups[groupKey]
+                    val merged = (existing?.discoveryResults.orEmpty() + newResults).distinctBy { it.name }
+                    _scanGroups[groupKey] = (existing ?: ScanResultGroup(coords.first, coords.second, originLabel, category))
+                        .copy(discoveryResults = merged)
                 }
                 is Resource.Error -> {
                     _discoveryError.value = result.message
@@ -393,13 +423,23 @@ class TacticalMapViewModel @Inject constructor(
         }
     }
 
-    fun clearDiscoveryCategory(category: String) {
-        _discoveryResults.removeAll { it.category == category }
+    /**
+     * Was global (`category` alone) -- deselecting "restaurant" at one pin
+     * wiped every pin's restaurant results, because the old flat list had
+     * no idea which location a result came from. Now scoped to exactly the
+     * one location+tag group being cleared.
+     */
+    fun clearDiscoveryCategory(category: String, originLabel: String) {
+        val key = "$originLabel::$category"
+        val group = _scanGroups.remove(key) ?: return
+        _discoveryResults.removeAll { dr -> group.discoveryResults.any { it.name == dr.name && it.category == dr.category } }
+        _registeredBusinesses.removeAll { rb -> group.registeredBusinesses.any { it.businessId == rb.businessId } }
     }
 
     fun clearAllDiscoveryData() {
         _discoveryResults.clear()
         _registeredBusinesses.clear()
+        _scanGroups.clear()
     }
 
     fun selectAmbiguousLocation(address: Address) {
@@ -508,7 +548,7 @@ class TacticalMapViewModel @Inject constructor(
                 Geocoder(context).getFromLocation(lat, lon, 1)
             } catch (e: Exception) { null }
             
-            val preciseLabel = customLabel ?: addresses?.get(0)?.let { addr ->
+            val preciseLabel = customLabel ?: addresses?.firstOrNull()?.let { addr ->
                 listOfNotNull(addr.thoroughfare, addr.subLocality, addr.locality).distinct().joinToString(", ")
             } ?: "$lat, $lon"
 
