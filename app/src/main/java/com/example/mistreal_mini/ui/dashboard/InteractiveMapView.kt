@@ -81,7 +81,9 @@ data class PendingSave(
     val label: String,
     val latitude: Double,
     val longitude: Double,
-    val radius: Double? = null
+    val radius: Double? = null,
+    val polylinePoints: List<Pair<Double, Double>>? = null,
+    val unit: String? = null
 )
 
 // A saved intel thumbnail may be a remote URL (Pexels/Firebase-hosted) —
@@ -191,6 +193,10 @@ fun InteractiveMapView(
     // pointPickerStage: 0 = closed, 1 = picking the start point, 2 = picking the destination.
     var pointPickerStage by remember { mutableStateOf(0) }
     var pointPickerStart by remember { mutableStateOf<Triple<Double, Double, String>?>(null) }
+    // "Mark a property" measuring tool -- tap to add vertices, confirm to
+    // save as a SavedIntelEntity.polylineJson shape (previously dead field).
+    var measureMode by remember { mutableStateOf(false) }
+    var measurePoints by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
     var selectedIntelCategories by remember { mutableStateOf(setOf<String>()) }
     var mapVisibleCategories by remember { mutableStateOf<Set<String>?>(null) }
     var mapPendingSave by remember { mutableStateOf<PendingSave?>(null) }
@@ -448,6 +454,8 @@ fun InteractiveMapView(
                 var lastPushedDiscoveryJson by remember { mutableStateOf<String?>(null) }
                 var lastPushedBusinessJson by remember { mutableStateOf<String?>(null) }
                 var lastPushedDisasterJson by remember { mutableStateOf<String?>(null) }
+                var lastPushedShapesJson by remember { mutableStateOf<String?>(null) }
+                var lastPushedBlueprintJson by remember { mutableStateOf<String?>(null) }
 
                 AndroidView(
                     factory = { context ->
@@ -506,6 +514,12 @@ fun InteractiveMapView(
                                 fun onMapClick(lat: Double, lon: Double) {
                                     coroutineScope.launch {
                                         isHudExpanded = false
+                                    }
+                                }
+                                @android.webkit.JavascriptInterface
+                                fun onMeasurePointAdded(lat: Double, lon: Double) {
+                                    coroutineScope.launch {
+                                        measurePoints = measurePoints + (lat to lon)
                                     }
                                 }
                                 @android.webkit.JavascriptInterface
@@ -663,6 +677,31 @@ fun InteractiveMapView(
                                 if (disasterJson != lastPushedDisasterJson) {
                                     lastPushedDisasterJson = disasterJson
                                     webView.evaluateJavascript("renderDisasters('$disasterJson')", null)
+                                }
+
+                                // Saved property outlines -- an always-on
+                                // layer like businessLayer/disasterLayer, not
+                                // tied to whichever Intel entry is focused.
+                                val shapes = savedIntel.filter { !it.polylineJson.isNullOrBlank() }.mapNotNull { entity ->
+                                    try {
+                                        val type = object : com.google.gson.reflect.TypeToken<List<Map<String, Double>>>() {}.type
+                                        val points: List<Map<String, Double>> = com.google.gson.Gson().fromJson(entity.polylineJson, type)
+                                        mapOf("label" to entity.label, "points" to points.map { listOf(it["lat"], it["lon"]) })
+                                    } catch (e: Exception) { null }
+                                }
+                                val shapesJson = com.google.gson.Gson().toJson(shapes).replace("'", "\\'")
+                                if (shapesJson != lastPushedShapesJson) {
+                                    lastPushedShapesJson = shapesJson
+                                    webView.evaluateJavascript("renderSavedShapes('$shapesJson')", null)
+                                }
+
+                                // AI-generated structural blueprints -- fully
+                                // saved/restored since that feature shipped,
+                                // but never actually drawn on the map before.
+                                val blueprintJson = com.google.gson.Gson().toJson(mapViewModel.aiBlueprints).replace("'", "\\'")
+                                if (blueprintJson != lastPushedBlueprintJson) {
+                                    lastPushedBlueprintJson = blueprintJson
+                                    webView.evaluateJavascript("renderBlueprints('$blueprintJson')", null)
                                 }
                             }
                         }
@@ -880,6 +919,24 @@ fun InteractiveMapView(
                         modifier = Modifier.align(Alignment.TopStart).padding(top = 168.dp).size(48.dp)
                     ) { Icon(Icons.Default.List, "Pick points by list or search") }
 
+                    // "Mark a property" -- tap vertices to trace a footprint,
+                    // each segment gets a live real-world length label.
+                    // Esri's free imagery runs out of real detail around
+                    // z16-17 (confirmed) -- this is an honest measure-and-mark
+                    // overlay, not a claim of true survey-grade resolution.
+                    FloatingActionButton(
+                        onClick = {
+                            measureMode = !measureMode
+                            measurePoints = emptyList()
+                            webViewInstance?.evaluateJavascript("setMeasureMode($measureMode)", null)
+                            coroutineScope.launch {
+                                if (measureMode) snackbarHostState.showSnackbar("Tap the map to trace a property outline, then Confirm.")
+                            }
+                        },
+                        containerColor = if (measureMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.align(Alignment.TopStart).padding(top = 224.dp).size(48.dp)
+                    ) { Icon(if (measureMode) Icons.Default.Close else Icons.Default.Straighten, "Mark a property outline") }
+
                     if (searchMarker != null) {
                         FloatingActionButton(
                             onClick = {
@@ -991,6 +1048,42 @@ fun InteractiveMapView(
                                     showSaveDialog = true
                                 }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.BookmarkBorder, "Save", modifier = Modifier.size(18.dp)) }
                                 IconButton(onClick = { isDrawMode = false; mapViewModel.clearTacticalCircle() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Close, "Exit Scope", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) }
+                            }
+                        }
+
+                        if (measureMode) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("${measurePoints.size} point(s)", fontWeight = FontWeight.Black, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                IconButton(
+                                    onClick = {
+                                        measurePoints = emptyList()
+                                        webViewInstance?.evaluateJavascript("setMeasureMode(true)", null)
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) { Icon(Icons.Default.Refresh, "Clear points", modifier = Modifier.size(18.dp)) }
+                                IconButton(
+                                    enabled = measurePoints.size >= 2,
+                                    onClick = {
+                                        val first = measurePoints.first()
+                                        mapPendingSave = PendingSave(
+                                            "LINE", "Property Outline", first.first, first.second,
+                                            polylinePoints = measurePoints, unit = "ft"
+                                        )
+                                        showSaveDialog = true
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) { Icon(Icons.Default.BookmarkBorder, "Confirm shape", modifier = Modifier.size(18.dp)) }
+                                IconButton(
+                                    onClick = {
+                                        measureMode = false
+                                        measurePoints = emptyList()
+                                        webViewInstance?.evaluateJavascript("setMeasureMode(false)", null)
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) { Icon(Icons.Default.Close, "Exit measuring", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) }
                             }
                         }
 
@@ -1163,7 +1256,16 @@ fun InteractiveMapView(
                     onCapturePhoto = { captureIntelPhoto() },
                     onRemovePhoto = { intelPhotoUri = null },
                     onConfirm = { groupName: String?, photoUri: Uri? ->
-                        mapViewModel.saveIntelItem(mapPendingSave!!.type, mapPendingSave!!.label, mapPendingSave!!.latitude, mapPendingSave!!.longitude, dashboardViewModel.bearing.value, mapPendingSave!!.radius, groupName, thumbnailUri = photoUri)
+                        mapViewModel.saveIntelItem(
+                            mapPendingSave!!.type, mapPendingSave!!.label, mapPendingSave!!.latitude, mapPendingSave!!.longitude,
+                            dashboardViewModel.bearing.value, mapPendingSave!!.radius, groupName, thumbnailUri = photoUri,
+                            polylinePoints = mapPendingSave!!.polylinePoints, unit = mapPendingSave!!.unit
+                        )
+                        if (mapPendingSave!!.polylinePoints != null) {
+                            measureMode = false
+                            measurePoints = emptyList()
+                            webViewInstance?.evaluateJavascript("setMeasureMode(false)", null)
+                        }
                         mapPendingSave = null
                         intelPhotoUri = null
                         showSaveDialog = false
@@ -1383,8 +1485,71 @@ private fun getMapHtml(): String = """
             var discoveryLayer = L.layerGroup().addTo(map);
             var businessLayer = L.layerGroup().addTo(map);
             var disasterLayer = L.layerGroup().addTo(map);
+            var measureLayer = L.layerGroup().addTo(map);
+            var shapesLayer = L.layerGroup().addTo(map);
+            var blueprintLayer = L.layerGroup().addTo(map);
             var tacticalCircle, focusPlaceMarker, searchMarker, gpsMarker, routeLine;
             var manualSatelliteOn = false;
+
+            // "Mark a property" tool -- tap to add vertices, each new segment
+            // gets its own real-world length label (haversine via Leaflet's
+            // own map.distance, converted to feet) as live feedback while
+            // drawing. measurePoints is mirrored on the Kotlin side via
+            // onMeasurePointAdded so Confirm doesn't need an async query back.
+            var measureMode = false;
+            var measurePoints = [];
+            function setMeasureMode(enabled) {
+                measureMode = enabled;
+                measurePoints = [];
+                measureLayer.clearLayers();
+            }
+            function addMeasurePoint(lat, lon) {
+                measurePoints.push([lat, lon]);
+                L.circleMarker([lat, lon], { radius: 5, color: '#FFD600', fillColor: '#FFD600', fillOpacity: 1 }).addTo(measureLayer);
+                if (measurePoints.length > 1) {
+                    var p1 = measurePoints[measurePoints.length - 2];
+                    var p2 = measurePoints[measurePoints.length - 1];
+                    var feet = (map.distance(p1, p2) * 3.28084).toFixed(0);
+                    L.polyline([p1, p2], { color: '#FFD600', weight: 3 })
+                        .bindTooltip(feet + ' ft', { permanent: true, className: 'tactical-tooltip' })
+                        .addTo(measureLayer);
+                }
+            }
+            // Saved property outlines (SavedIntelEntity.polylineJson) -- an
+            // always-on layer, same as businessLayer/disasterLayer, not tied
+            // to whichever entry is currently focused.
+            function renderSavedShapes(json) {
+                shapesLayer.clearLayers();
+                try {
+                    var shapes = JSON.parse(json);
+                    shapes.forEach(function(s) {
+                        var latlngs = s.points.map(function(p) { return [p[0], p[1]]; });
+                        if (latlngs.length < 2) return;
+                        var poly = L.polygon(latlngs, { color: '#FFD600', weight: 3, fillOpacity: 0.08 }).addTo(shapesLayer);
+                        poly.bindTooltip(escapeHtml(s.label), { permanent: false });
+                        for (var i = 1; i < latlngs.length; i++) {
+                            var feet = (map.distance(latlngs[i - 1], latlngs[i]) * 3.28084).toFixed(0);
+                            L.polyline([latlngs[i - 1], latlngs[i]], { color: '#FFD600', weight: 2, opacity: 0.7 })
+                                .bindTooltip(feet + ' ft', { permanent: true, className: 'tactical-tooltip' })
+                                .addTo(shapesLayer);
+                        }
+                    });
+                } catch (e) {}
+            }
+            // AI-generated structural blueprints (chat's [AI_BLUEPRINT: ...]
+            // GeoJSON) -- fully saved/restored since the feature shipped, but
+            // never actually drawn on the map until now.
+            function renderBlueprints(jsonArray) {
+                blueprintLayer.clearLayers();
+                try {
+                    var blueprints = JSON.parse(jsonArray);
+                    blueprints.forEach(function(geoJsonStr) {
+                        try {
+                            L.geoJSON(JSON.parse(geoJsonStr), { style: { color: '#00E5FF', weight: 2, fillOpacity: 0.1 } }).addTo(blueprintLayer);
+                        } catch (e) {}
+                    });
+                } catch (e) {}
+            }
             // Pick-any-two-markers routing -- when on, a marker's existing
             // "Get Directions" button picks a route start/end instead of
             // always routing from live GPS. One shared handler so every
@@ -1500,7 +1665,12 @@ private fun getMapHtml(): String = """
                 AndroidMap.onMapCenterReported(center.lat, center.lng);
             }
             map.on('click', function(e) {
-                AndroidMap.onMapClick(e.latlng.lat, e.latlng.lng);
+                if (measureMode) {
+                    addMeasurePoint(e.latlng.lat, e.latlng.lng);
+                    AndroidMap.onMeasurePointAdded(e.latlng.lat, e.latlng.lng);
+                } else {
+                    AndroidMap.onMapClick(e.latlng.lat, e.latlng.lng);
+                }
             });
             map.on('contextmenu', function(e) {
                 AndroidMap.onMapLongClick(e.latlng.lat, e.latlng.lng);

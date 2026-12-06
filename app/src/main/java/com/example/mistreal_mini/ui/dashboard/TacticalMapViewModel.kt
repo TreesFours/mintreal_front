@@ -261,10 +261,20 @@ class TacticalMapViewModel @Inject constructor(
         addToIntelLog(IntelLogEntry(entry.cityName.uppercase(), entry.latitude, entry.longitude, "SEARCH", System.currentTimeMillis()))
     }
 
-    fun saveIntelItem(type: String, label: String, lat: Double, lon: Double, bearing: Float, radius: Double? = null, groupName: String? = null, thumbnailUri: Uri? = null) {
+    fun saveIntelItem(
+        type: String, label: String, lat: Double, lon: Double, bearing: Float, radius: Double? = null,
+        groupName: String? = null, thumbnailUri: Uri? = null,
+        polylinePoints: List<Pair<Double, Double>>? = null, unit: String? = null
+    ) {
         viewModelScope.launch {
             val resultsJson = if (_discoveryResults.isNotEmpty()) Gson().toJson(_discoveryResults) else null
             val blueprintJson = if (aiBlueprints.isNotEmpty()) Gson().toJson(aiBlueprints) else null
+            // Finally gives these fields a real producer -- they existed on
+            // SavedIntelEntity since it was added but nothing ever wrote to
+            // them before the property-measuring tool.
+            val polylineJson = polylinePoints?.let { points ->
+                Gson().toJson(points.map { mapOf("lat" to it.first, "lon" to it.second) })
+            }
             
             var permanentPath: String? = null
             thumbnailUri?.let { uri ->
@@ -304,6 +314,8 @@ class TacticalMapViewModel @Inject constructor(
                     bearing = bearing,
                     discoveryResultsJson = resultsJson,
                     blueprintJson = blueprintJson,
+                    polylineJson = polylineJson,
+                    unit = unit,
                     thumbnailPath = permanentPath
                 )
             )
