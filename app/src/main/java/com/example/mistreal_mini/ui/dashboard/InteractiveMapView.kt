@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -193,10 +194,22 @@ fun InteractiveMapView(
     // pointPickerStage: 0 = closed, 1 = picking the start point, 2 = picking the destination.
     var pointPickerStage by remember { mutableStateOf(0) }
     var pointPickerStart by remember { mutableStateOf<Triple<Double, Double, String>?>(null) }
-    // "Mark a property" measuring tool -- tap to add vertices, confirm to
-    // save as a SavedIntelEntity.polylineJson shape (previously dead field).
-    var measureMode by remember { mutableStateOf(false) }
-    var measurePoints by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
+    // "Mark a property" measuring tool, redesigned for someone actually
+    // standing at the site (a surveyor, or just a user walking a property
+    // line) -- "mark here" from live GPS is the primary way to add a
+    // point now, tapping the map stays as a secondary/manual option for a
+    // corner the user can't physically stand on. rememberSaveable (not
+    // plain remember) so a pause -- backgrounding the app, rotating,
+    // switching tabs mid-survey -- doesn't lose points already captured;
+    // Pair<Double,Double> isn't natively saveable, so points are encoded
+    // as "lat,lon" strings for the Bundle and decoded back on restore.
+    val measurePointsSaver = androidx.compose.runtime.saveable.listSaver<List<Pair<Double, Double>>, String>(
+        save = { list -> list.map { "${it.first},${it.second}" } },
+        restore = { saved -> saved.map { s -> val (latStr, lonStr) = s.split(","); latStr.toDouble() to lonStr.toDouble() } }
+    )
+    var measureMode by rememberSaveable { mutableStateOf(false) }
+    var measurePoints by rememberSaveable(stateSaver = measurePointsSaver) { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
+    var isPaused by rememberSaveable { mutableStateOf(false) }
     var selectedIntelCategories by remember { mutableStateOf(setOf<String>()) }
     var mapVisibleCategories by remember { mutableStateOf<Set<String>?>(null) }
     var mapPendingSave by remember { mutableStateOf<PendingSave?>(null) }
@@ -318,6 +331,21 @@ fun InteractiveMapView(
         if (isMapReady) {
             val json = com.google.gson.Gson().toJson(targetPoints.map { mapOf("lat" to it.first, "lon" to it.second) })
             webViewInstance?.evaluateJavascript("setTargetBox('$json')", null)
+        }
+    }
+
+    // measurePoints survives a pause (rememberSaveable) in Kotlin, but the
+    // WebView's own JS state doesn't survive a real process restart -- a
+    // fresh page load means setMeasureMode/measureLayer start empty again.
+    // Replays whatever was already captured back onto the map once it's
+    // ready, so a resumed survey actually looks resumed, not just
+    // internally remembered for the eventual save.
+    LaunchedEffect(isMapReady) {
+        if (isMapReady && measureMode && measurePoints.isNotEmpty()) {
+            webViewInstance?.evaluateJavascript("setMeasureMode(true); measureMode = ${!isPaused};", null)
+            measurePoints.forEach { (lat, lon) ->
+                webViewInstance?.evaluateJavascript("addMeasurePoint($lat, $lon)", null)
+            }
         }
     }
 
@@ -961,9 +989,10 @@ fun InteractiveMapView(
                         onClick = {
                             measureMode = !measureMode
                             measurePoints = emptyList()
+                            isPaused = false
                             webViewInstance?.evaluateJavascript("setMeasureMode($measureMode)", null)
                             coroutineScope.launch {
-                                if (measureMode) snackbarHostState.showSnackbar("Tap the map to trace a property outline, then Confirm.")
+                                if (measureMode) snackbarHostState.showSnackbar("Walk to each corner and tap \"Mark this spot,\" or tap the map directly if you can't stand there.")
                             }
                         },
                         containerColor = if (measureMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
@@ -1093,38 +1122,86 @@ fun InteractiveMapView(
                         }
 
                         if (measureMode) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("${measurePoints.size} point(s)", fontWeight = FontWeight.Black, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                IconButton(
+                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "${measurePoints.size} point(s)" + if (isPaused) " · PAUSED" else "",
+                                        fontWeight = FontWeight.Black, fontSize = 12.sp, modifier = Modifier.weight(1f)
+                                    )
+                                    // Was Kotlin's measurePoints never actually
+                                    // getting cleared here, only the JS-side
+                                    // visual layer -- Confirm would still save
+                                    // whatever points existed before "Clear."
+                                    IconButton(
+                                        onClick = {
+                                            measurePoints = emptyList()
+                                            webViewInstance?.evaluateJavascript("setMeasureMode(true)", null)
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) { Icon(Icons.Default.Refresh, "Clear points", modifier = Modifier.size(18.dp)) }
+                                    // Pause keeps every point captured so far (now
+                                    // actually durable -- rememberSaveable, not
+                                    // plain remember) but stops map taps from
+                                    // adding more until Resume, for stepping away
+                                    // mid-survey without accidentally marking a
+                                    // point while just panning/zooming to look around.
+                                    IconButton(
+                                        onClick = {
+                                            isPaused = !isPaused
+                                            webViewInstance?.evaluateJavascript("measureMode = ${!isPaused};", null)
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) { Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause, if (isPaused) "Resume" else "Pause", modifier = Modifier.size(18.dp)) }
+                                    IconButton(
+                                        enabled = measurePoints.size >= 2,
+                                        onClick = {
+                                            val first = measurePoints.first()
+                                            mapPendingSave = PendingSave(
+                                                "LINE", "Property Outline", first.first, first.second,
+                                                polylinePoints = measurePoints, unit = "ft"
+                                            )
+                                            showSaveDialog = true
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) { Icon(Icons.Default.BookmarkBorder, "Confirm shape", modifier = Modifier.size(18.dp)) }
+                                    IconButton(
+                                        onClick = {
+                                            measureMode = false
+                                            isPaused = false
+                                            measurePoints = emptyList()
+                                            webViewInstance?.evaluateJavascript("setMeasureMode(false)", null)
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) { Icon(Icons.Default.Close, "Exit measuring", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) }
+                                }
+                                // Primary way to add a point now -- for someone
+                                // actually standing at the corner being surveyed,
+                                // not someone tapping a map screen from across
+                                // town. Map-tap (still wired in the JS click
+                                // handler) stays as the secondary/manual option
+                                // for a corner that can't be physically stood on.
+                                Button(
+                                    enabled = !isPaused,
                                     onClick = {
-                                        measurePoints = emptyList()
-                                        webViewInstance?.evaluateJavascript("setMeasureMode(true)", null)
+                                        coroutineScope.launch {
+                                            val loc = mapViewModel.locationHelper.getCurrentLocation()
+                                            if (loc != null) {
+                                                measurePoints = measurePoints + (loc.latitude to loc.longitude)
+                                                webViewInstance?.evaluateJavascript(
+                                                    "addMeasurePoint(${loc.latitude}, ${loc.longitude}); map.panTo([${loc.latitude}, ${loc.longitude}]);",
+                                                    null
+                                                )
+                                            } else {
+                                                snackbarHostState.showSnackbar("Couldn't get your location — check location permission and try again.")
+                                            }
+                                        }
                                     },
-                                    modifier = Modifier.size(28.dp)
-                                ) { Icon(Icons.Default.Refresh, "Clear points", modifier = Modifier.size(18.dp)) }
-                                IconButton(
-                                    enabled = measurePoints.size >= 2,
-                                    onClick = {
-                                        val first = measurePoints.first()
-                                        mapPendingSave = PendingSave(
-                                            "LINE", "Property Outline", first.first, first.second,
-                                            polylinePoints = measurePoints, unit = "ft"
-                                        )
-                                        showSaveDialog = true
-                                    },
-                                    modifier = Modifier.size(28.dp)
-                                ) { Icon(Icons.Default.BookmarkBorder, "Confirm shape", modifier = Modifier.size(18.dp)) }
-                                IconButton(
-                                    onClick = {
-                                        measureMode = false
-                                        measurePoints = emptyList()
-                                        webViewInstance?.evaluateJavascript("setMeasureMode(false)", null)
-                                    },
-                                    modifier = Modifier.size(28.dp)
-                                ) { Icon(Icons.Default.Close, "Exit measuring", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) }
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                                ) {
+                                    Icon(Icons.Default.MyLocation, null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("MARK THIS SPOT (MY LOCATION)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
 
@@ -1521,6 +1598,15 @@ private fun getMapHtml(): String = """
                 maxNativeZoom: 17,
                 maxZoom: 19
             });
+            // Roads/labels reference overlay -- only shown during property
+            // measuring (setMeasureMode below), so a traced boundary can be
+            // seen relative to nearby roads. Same keyless Esri service
+            // family already proven working for base/satellite above.
+            var roadsLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Tiles &copy; Esri',
+                maxNativeZoom: 19,
+                maxZoom: 20
+            });
             var pins = L.layerGroup().addTo(map);
             var ghostMarkers = L.layerGroup().addTo(map);
             var discoveryLayer = L.layerGroup().addTo(map);
@@ -1543,6 +1629,9 @@ private fun getMapHtml(): String = """
                 measureMode = enabled;
                 measurePoints = [];
                 measureLayer.clearLayers();
+                // Roads context only while actually surveying -- not
+                // permanently added to the main dark-canvas view.
+                if (enabled) { roadsLayer.addTo(map); } else { map.removeLayer(roadsLayer); }
             }
             function addMeasurePoint(lat, lon) {
                 measurePoints.push([lat, lon]);
