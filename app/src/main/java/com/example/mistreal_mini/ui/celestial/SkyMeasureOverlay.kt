@@ -43,6 +43,20 @@ fun SkyMeasureOverlay(
         val centerX = size.width / 2f
         val centerY = size.height / 2f
 
+        // Was drawn at a fixed offset from the (possibly off-canvas) point
+        // position with no bounds check at all -- a point near any edge, or
+        // a long label (the measurement line especially), could land
+        // partially or entirely outside the visible canvas with nothing
+        // telling the user it was still there. Clamps so the FULL label
+        // (measured width, not just its anchor x/y) always stays on-screen.
+        fun clampedTextPosition(x: Float, y: Float, text: String, paint: Paint): Offset {
+            val textWidth = paint.measureText(text)
+            val padding = 8f
+            val clampedX = x.coerceIn(padding, (size.width - textWidth - padding).coerceAtLeast(padding))
+            val clampedY = y.coerceIn(paint.textSize + padding, (size.height - padding).coerceAtLeast(paint.textSize + padding))
+            return Offset(clampedX, clampedY)
+        }
+
         fun screenPositionOf(point: SkyPoint): Offset {
             var deltaAz = point.azimuth - deviceAzimuth
             // Shortest angular path -- without this, a point at azimuth 2
@@ -59,12 +73,9 @@ fun SkyMeasureOverlay(
             drawCircle(color = color, radius = 18f, center = pos, style = Stroke(width = 4f))
             drawLine(color = color, start = pos.copy(x = pos.x - 28f), end = pos.copy(x = pos.x + 28f), strokeWidth = 3f)
             drawLine(color = color, start = pos.copy(y = pos.y - 28f), end = pos.copy(y = pos.y + 28f), strokeWidth = 3f)
-            drawContext.canvas.nativeCanvas.drawText(
-                point.label,
-                pos.x + 24f,
-                pos.y - 24f,
-                Paint().apply { this.color = color.toArgb(); textSize = 32f; isAntiAlias = true }
-            )
+            val paint = Paint().apply { this.color = color.toArgb(); textSize = 32f; isAntiAlias = true }
+            val labelPos = clampedTextPosition(pos.x + 24f, pos.y - 24f, point.label, paint)
+            drawContext.canvas.nativeCanvas.drawText(point.label, labelPos.x, labelPos.y, paint)
         }
 
         anchorPoint?.let { drawReticle(it, accent) }
@@ -80,14 +91,11 @@ fun SkyMeasureOverlay(
 
             val separation = SkyMath.angularSeparation(from.azimuth, from.elevation, to.azimuth, to.elevation)
             val label = "${SkyMath.formatAngular(separation)}  ${SkyMath.relatableDistance(separation, scalePerDegree, unit)}"
+            val paint = Paint().apply { color = accent.toArgb(); textSize = 36f; isAntiAlias = true; isFakeBoldText = true }
             val midX = (fromPos.x + toPos.x) / 2f
             val midY = (fromPos.y + toPos.y) / 2f
-            drawContext.canvas.nativeCanvas.drawText(
-                label,
-                midX,
-                midY,
-                Paint().apply { color = accent.toArgb(); textSize = 36f; isAntiAlias = true; isFakeBoldText = true }
-            )
+            val labelPos = clampedTextPosition(midX, midY, label, paint)
+            drawContext.canvas.nativeCanvas.drawText(label, labelPos.x, labelPos.y, paint)
         }
     }
 }
