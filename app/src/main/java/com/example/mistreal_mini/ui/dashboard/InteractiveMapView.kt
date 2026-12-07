@@ -532,17 +532,32 @@ fun InteractiveMapView(
                                 @android.webkit.JavascriptInterface
                                 fun onMapLongClick(lat: Double, lon: Double) {
                                     coroutineScope.launch {
-                                        if (isDrawMode) {
-                                            mapViewModel.addPointToTarget(lat, lon)
-                                        } else {
-                                            mapViewModel.addPin(lat, lon)
-                                        }
+                                        // Was routed into the unrelated 4-point
+                                        // target-box feature whenever isDrawMode
+                                        // (meant for the circle) was active -- the
+                                        // only place anything ever called
+                                        // addPointToTarget, with no other entry
+                                        // point anywhere in this file. Always just
+                                        // drops a pin now; the circle has its own
+                                        // dedicated drag/reposition handling below.
+                                        mapViewModel.addPin(lat, lon)
                                     }
                                 }
                                 @android.webkit.JavascriptInterface
                                 fun onMapCenterReported(lat: Double, lon: Double) {
                                     coroutineScope.launch {
                                         mapViewModel.startDrawingCircle(lat, lon)
+                                    }
+                                }
+                                // Native L.circle has no built-in drag -- the JS
+                                // side (setCircle()) does the actual mousedown/
+                                // move/up tracking and only calls this once, on
+                                // release, with the new center. Radius is
+                                // preserved from whatever it already was.
+                                @android.webkit.JavascriptInterface
+                                fun onCircleDragged(lat: Double, lon: Double) {
+                                    coroutineScope.launch {
+                                        mapViewModel.setTacticalCircle(lat, lon, tacticalCircle?.radius ?: 500.0)
                                     }
                                 }
                                 @android.webkit.JavascriptInterface
@@ -890,10 +905,21 @@ fun InteractiveMapView(
                         onClick = {
                             isDrawMode = !isDrawMode
                             if (isDrawMode) {
-                                webViewInstance?.evaluateJavascript("reportMapCenter()", null)
-                            } else {
-                                mapViewModel.clearTacticalCircle()
+                                // Was fired unconditionally -- if the page
+                                // hadn't finished loading yet, reportMapCenter()
+                                // didn't exist in it yet and this silently
+                                // no-op'd (tap the FAB, nothing happens).
+                                if (isMapReady) webViewInstance?.evaluateJavascript("reportMapCenter()", null)
                             }
+                            // Was clearTacticalCircle() here -- toggling the FAB
+                            // off was the ONLY way to "exit," and doing so always
+                            // destroyed the circle with no way to finish and
+                            // keep it. This now just stops the active drawing
+                            // interaction; the circle (if any) and its own
+                            // radius/save/close row stay visible regardless of
+                            // isDrawMode, see the bottom panel below. The row's
+                            // own Close/X icon is the real "delete this circle"
+                            // action now.
                         },
                         containerColor = if(isDrawMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.align(Alignment.TopStart).size(48.dp)
@@ -1035,13 +1061,14 @@ fun InteractiveMapView(
                         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                             BottomSheetDefaults.DragHandle()
                         }
-                        if (isDrawMode) {
-                            TargetingControls(
-                                points = targetPoints,
-                                onClear = { mapViewModel.clearTargetBox() },
-                                onExit = { isDrawMode = false; mapViewModel.clearTargetBox() }
-                            )
-                        } else if (tacticalCircle != null) {
+                        // Was gated on isDrawMode (showing TargetingControls --
+                        // a different, now-fully-disconnected feature -- while
+                        // isDrawMode was true, and only revealing this row once
+                        // isDrawMode was false). The circle's own controls now
+                        // show whenever a circle actually exists, independent
+                        // of isDrawMode's toggle state, so they're reachable
+                        // the entire time a circle is on the map.
+                        if (tacticalCircle != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1049,6 +1076,13 @@ fun InteractiveMapView(
                                 Text("${tacticalCircle.radius.toInt()}m", fontWeight = FontWeight.Black, fontSize = 12.sp, modifier = Modifier.width(56.dp))
                                 IconButton(onClick = { mapViewModel.adjustCircleRadius(-200.0) }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Remove, null, modifier = Modifier.size(16.dp)) }
                                 IconButton(onClick = { mapViewModel.adjustCircleRadius(200.0) }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp)) }
+                                // nudgeTacticalCircle already existed, fully
+                                // implemented, with zero call sites anywhere --
+                                // the math was never wrong, it just had no button.
+                                IconButton(onClick = { mapViewModel.nudgeTacticalCircle(0.0) }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.KeyboardArrowUp, "Nudge north", modifier = Modifier.size(16.dp)) }
+                                IconButton(onClick = { mapViewModel.nudgeTacticalCircle(180.0) }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.KeyboardArrowDown, "Nudge south", modifier = Modifier.size(16.dp)) }
+                                IconButton(onClick = { mapViewModel.nudgeTacticalCircle(270.0) }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.KeyboardArrowLeft, "Nudge west", modifier = Modifier.size(16.dp)) }
+                                IconButton(onClick = { mapViewModel.nudgeTacticalCircle(90.0) }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.KeyboardArrowRight, "Nudge east", modifier = Modifier.size(16.dp)) }
                                 Spacer(modifier = Modifier.weight(1f))
                                 IconButton(onClick = {
                                     mapPendingSave = PendingSave("CIRCLE", "Circle Focus (${tacticalCircle.radius.toInt()}m)", tacticalCircle.latitude, tacticalCircle.longitude, tacticalCircle.radius)
@@ -1652,6 +1686,25 @@ private fun getMapHtml(): String = """
             function setCircle(lat, lon, radius) {
                 if(tacticalCircle) map.removeLayer(tacticalCircle);
                 tacticalCircle = L.circle([lat, lon], { radius: radius, color: 'cyan', fillOpacity: 0.2 }).addTo(map);
+                // L.circle has no built-in drag support (unlike L.marker) --
+                // this tracks it manually: disable the map's own pan while
+                // dragging the circle itself, follow the pointer, then
+                // report the final center back to Kotlin once on release
+                // (not on every move, to avoid flooding the JS bridge).
+                tacticalCircle.on('mousedown', function() {
+                    map.dragging.disable();
+                    function onMove(moveEvent) {
+                        tacticalCircle.setLatLng(moveEvent.latlng);
+                    }
+                    function onUp(upEvent) {
+                        map.dragging.enable();
+                        map.off('mousemove', onMove);
+                        map.off('mouseup', onUp);
+                        AndroidMap.onCircleDragged(upEvent.latlng.lat, upEvent.latlng.lng);
+                    }
+                    map.on('mousemove', onMove);
+                    map.on('mouseup', onUp);
+                });
             }
             function showFocusPlaceMarker(lat, lon, label) {
                 if(focusPlaceMarker) map.removeLayer(focusPlaceMarker);
