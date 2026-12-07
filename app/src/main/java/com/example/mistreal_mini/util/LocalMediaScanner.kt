@@ -70,11 +70,16 @@ object LocalMediaScanner {
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.IS_MUSIC
         )
+        // Was filtered to IS_MUSIC != 0 -- many real audio files (voice
+        // recordings, anything transferred without full ID3 tagging) never
+        // get that flag set by the system's media scanner and were being
+        // silently excluded entirely, which is why "no music" showed up
+        // even on a device that clearly had audio files on it. This is a
+        // general player, not strictly a tagged-music library, so show
+        // everything MediaStore considers audio.
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            projection,
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
-            null,
+            projection, null, null,
             "${MediaStore.Audio.Media.DATE_ADDED} DESC"
         )?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)

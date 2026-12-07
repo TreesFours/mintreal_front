@@ -31,10 +31,6 @@ fun SocialPagerView(
     isLoading: Boolean = false,
     onAuthorClick: (String) -> Unit = {},
     onVoiceAsk: () -> Unit = {},
-    // Had zero settings/options entry point of any kind before this --
-    // the curated-video player used to live inline in this feed; now it's
-    // its own screen (PlayerScreen) reached from here instead.
-    onOpenPlayer: () -> Unit = {},
     onOpenSettings: () -> Unit = {}
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -42,7 +38,9 @@ fun SocialPagerView(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.End
         ) {
-            IconButton(onClick = onOpenPlayer) { Icon(Icons.Default.PlayCircle, contentDescription = "Open player") }
+            // Player button removed from here -- it already lives in the
+            // Intelligence tab's top bar, and having it in both places was
+            // confusing/redundant (same destination, two different doors).
             IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, contentDescription = "Social settings") }
         }
         if (isLoading) {

@@ -342,7 +342,6 @@ fun DashboardScreen(
                         isLoading = feedViewModel.isLoading.value,
                         onAuthorClick = onAuthorProfileClick,
                         onVoiceAsk = { showQuickVoiceAsk = true },
-                        onOpenPlayer = onOpenPlayer,
                         onOpenSettings = { onOpenSettings("SOCIAL") }
                     )
                     selectedTab == dispatchIndex -> DispatchCenterView(

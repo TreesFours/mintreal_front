@@ -12,13 +12,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,12 +50,23 @@ private fun mediaReadPermissions(): Array<String> =
         arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 
+// Matches the platform values LocalMediaScanner/InfoRepository.getYoutubeVideos
+// already tag each SocialPost with -- one real category per source, so
+// "local videos", "local music", and "YouTube" never get mixed into one
+// undifferentiated list the way they used to.
+private enum class PlayerTab(val label: String, val platform: String) {
+    LOCAL_VIDEO("VIDEOS", "local_video"),
+    LOCAL_MUSIC("MUSIC", "local_audio"),
+    YOUTUBE("YOUTUBE", "youtube")
+}
+
 /**
  * Dedicated player screen -- shows everything already on the phone (local
  * video + audio, via MediaStore) alongside the cached curated YouTube set,
- * one unified list. Same single-screen+callback shape as BrowserScreen,
- * reachable from a button in Socials and the Intelligence feed, not
- * injected into either feed itself.
+ * split into three clearly-separated tabs instead of one mixed list. Same
+ * single-screen+callback shape as BrowserScreen, reachable from a button
+ * in the Intelligence feed (the only entry point now -- Socials had a
+ * second, redundant one, removed).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,7 +79,8 @@ fun PlayerScreen(
     val context = LocalContext.current
     var nowPlayingId by remember { mutableStateOf(initialVideoId) }
     var nowPlayingLocalUrl by remember { mutableStateOf<String?>(null) }
-    val videos = viewModel.filteredVideos
+    var selectedTab by remember { mutableIntStateOf(if (initialVideoId != null) PlayerTab.YOUTUBE.ordinal else 0) }
+    val allVideos = viewModel.filteredVideos
     val isLoading by viewModel.isLoading
     val searchQuery by viewModel.searchQuery
 
@@ -132,15 +147,36 @@ fun PlayerScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(16.dp)
                 )
+                TabRow(selectedTabIndex = selectedTab) {
+                    PlayerTab.entries.forEachIndexed { index, tab ->
+                        val count = allVideos.count { it.platform == tab.platform }
+                        Tab(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            text = { Text("${tab.label} ($count)", fontSize = 11.sp) }
+                        )
+                    }
+                }
+                val tab = PlayerTab.entries[selectedTab]
+                val tabVideos = allVideos.filter { it.platform == tab.platform }
                 when {
-                    isLoading && videos.isEmpty() -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    isLoading && tabVideos.isEmpty() -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
-                    videos.isEmpty() -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No videos found.", color = Color.Gray)
+                    tabVideos.isEmpty() -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            when (tab) {
+                                PlayerTab.LOCAL_VIDEO -> "No local videos found on this device."
+                                PlayerTab.LOCAL_MUSIC -> "No local music found on this device."
+                                PlayerTab.YOUTUBE -> "No cached YouTube videos yet -- check back after the next refresh, or confirm it's enabled under Settings > SOCIAL."
+                            },
+                            color = Color.Gray,
+                            modifier = Modifier.padding(32.dp),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                     }
                     else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(videos, key = { it.id }) { post ->
+                        items(tabVideos, key = { it.id }) { post ->
                             ListItem(
                                 leadingContent = {
                                     if (post.imageUrl != null) {
@@ -150,11 +186,14 @@ fun PlayerScreen(
                                             modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp))
                                         )
                                     } else {
-                                        Icon(Icons.Default.PlayCircle, null, modifier = Modifier.size(40.dp))
+                                        Icon(
+                                            if (tab == PlayerTab.LOCAL_MUSIC) Icons.Default.MusicNote else Icons.Default.SmartDisplay,
+                                            null, modifier = Modifier.size(40.dp)
+                                        )
                                     }
                                 },
                                 headlineContent = { Text(post.content, maxLines = 2, fontWeight = FontWeight.Bold, fontSize = 13.sp) },
-                                supportingContent = { Text("${post.platformDisplayName ?: post.platform} • ${post.author}", fontSize = 11.sp) },
+                                supportingContent = { Text(post.author, fontSize = 11.sp) },
                                 modifier = Modifier.clickable {
                                     val youtubeId = videoIdOf(post)
                                     if (youtubeId != null) {
