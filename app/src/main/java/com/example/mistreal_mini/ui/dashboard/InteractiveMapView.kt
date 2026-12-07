@@ -410,8 +410,15 @@ fun InteractiveMapView(
         }
     }
 
+    // Was a fixed 340.dp regardless of device screen size -- a short,
+    // cramped window for tab content that can run long (the Intel tab's
+    // location -> tag -> business dropdowns especially), which read as
+    // "doesn't scroll far enough" even though the LazyColumn itself was
+    // never actually broken -- it just had almost no visible room to
+    // scroll within. Now a share of the real screen height instead.
+    val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     val hudHeight by animateDpAsState(
-        targetValue = if (isHudExpanded) 340.dp else 72.dp,
+        targetValue = if (isHudExpanded) (screenHeightDp * 0.68f) else 72.dp,
         animationSpec = tween(400, easing = FastOutSlowInEasing), label = "hud_height"
     )
 

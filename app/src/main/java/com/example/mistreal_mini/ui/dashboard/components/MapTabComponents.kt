@@ -463,6 +463,26 @@ fun ScanTabView(viewModel: TacticalMapViewModel) {
             style = MaterialTheme.typography.labelSmall,
             color = Color.Gray
         )
+        // Was silent otherwise -- tapping a tag with no location focused
+        // yet only ever showed a transient snackbar (easy to miss, and
+        // easy to miss entirely if the user never successfully focused a
+        // location in the first place, e.g. because of the circle-draw
+        // bugs elsewhere on this map). This stays visible the whole time
+        // the precondition isn't met, instead of relying on a toast.
+        if (originLabel == null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    "No location focused yet -- search a place, drop a pin, or draw a circle on the map first, then tags below will actually scan.",
+                    modifier = Modifier.padding(10.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(8.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
