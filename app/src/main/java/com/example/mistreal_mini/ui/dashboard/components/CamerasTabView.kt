@@ -87,6 +87,9 @@ fun CamerasTabView(
             }
         } else {
             val pagerState = rememberPagerState(pageCount = { cameras.size })
+            LaunchedEffect(pagerState.currentPage, cameras.size) {
+                viewModel.onPageViewed(pagerState.currentPage)
+            }
             VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                 CameraPage(
                     camera = cameras[page],
@@ -166,6 +169,15 @@ private fun CameraPage(camera: CameraProfileDto, isActive: Boolean, position: In
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(camera.location, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
                     }
+                }
+                // Required by Windy's free-tier terms — this app must credit
+                // Windy as the image source wherever one of these is shown.
+                if (!camera.attribution.isNullOrBlank()) {
+                    Text(
+                        "Source: ${camera.attribution}",
+                        color = Color.White.copy(alpha = 0.5f),
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
         }

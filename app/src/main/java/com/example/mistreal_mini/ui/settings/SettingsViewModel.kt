@@ -593,6 +593,9 @@ class SettingsViewModel @Inject constructor(
     private val _videoGenConfigs = MutableStateFlow<com.example.mistreal_mini.data.api.MediaProviderConfigListResponse?>(null)
     val videoGenConfigs = _videoGenConfigs.asStateFlow()
 
+    private val _videoAvatarConfigs = MutableStateFlow<com.example.mistreal_mini.data.api.MediaProviderConfigListResponse?>(null)
+    val videoAvatarConfigs = _videoAvatarConfigs.asStateFlow()
+
     private val _isSavingMediaProvider = MutableStateFlow(false)
     val isSavingMediaProvider = _isSavingMediaProvider.asStateFlow()
 
@@ -602,8 +605,10 @@ class SettingsViewModel @Inject constructor(
 
     private suspend fun fetchMediaProviderConfigsAwait(capability: String) {
         when (val result = infoRepository.getMediaProviderConfigs(capability)) {
-            is Resource.Success -> {
-                if (capability == "image_gen") _imageGenConfigs.value = result.data else _videoGenConfigs.value = result.data
+            is Resource.Success -> when (capability) {
+                "image_gen" -> _imageGenConfigs.value = result.data
+                "video_gen" -> _videoGenConfigs.value = result.data
+                else -> _videoAvatarConfigs.value = result.data
             }
             else -> {}
         }

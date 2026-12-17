@@ -58,6 +58,7 @@ object Routes {
     const val CALL_TEMPLATE = "call?calleeDeviceId={calleeDeviceId}&callId={callId}&callerDeviceId={callerDeviceId}"
     const val CALL_BASE = "call"
     const val LIVE_AI = "live_ai"
+    const val LIVE_AVATAR = "live_avatar"
     const val EMAIL = "email"
     const val EMAIL_COMPOSE = "email_compose"
     const val EMAIL_MESSAGE_TEMPLATE = "email_message/{uid}"

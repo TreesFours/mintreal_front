@@ -156,12 +156,14 @@ class AiProviderSelector(
         val byokVideoStatus = (infoRepository.getByokVideoStatus() as? Resource.Success)?.data
         val imageConfigs = (infoRepository.getMediaProviderConfigs("image_gen") as? Resource.Success)?.data?.configs.orEmpty()
         val videoConfigs = (infoRepository.getMediaProviderConfigs("video_gen") as? Resource.Success)?.data?.configs.orEmpty()
+        val videoAvatarConfigs = (infoRepository.getMediaProviderConfigs("video_avatar") as? Resource.Success)?.data?.configs.orEmpty()
 
         val summary = buildList {
             if (byokStatus?.configured == true) add("💬 Text — ${byokStatus.providerType}${byokStatus.modelName?.let { " ($it)" } ?: ""}")
             if (byokVideoStatus?.configured == true) add("🎬 Video Edit — ${byokVideoStatus.providerType}${byokVideoStatus.modelName?.let { " ($it)" } ?: ""}")
             imageConfigs.forEach { add("🖼️ Image Gen — ${it.label}") }
             videoConfigs.forEach { add("📹 Video Gen — ${it.label}") }
+            videoAvatarConfigs.forEach { add("🗣️ Live Avatar — ${it.label}") }
         }
         _customProviderSummary.value = summary
         _hasCustomProvider.value = summary.isNotEmpty()

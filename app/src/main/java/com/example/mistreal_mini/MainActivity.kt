@@ -420,6 +420,7 @@ class MainActivity : FragmentActivity() {
                                 onDashboardClick = { navController.navigate(Routes.DASHBOARD) },
                                 onArchiveClick = { navController.navigate(Routes.ARCHIVE) },
                                 onLiveAiClick = { navController.navigate(Routes.LIVE_AI) },
+                                onLiveAvatarClick = { navController.navigate(Routes.LIVE_AVATAR) },
                                 onOpenGames = { navController.navigate(Routes.GAMES) },
                                 onOpenMarket = { navController.navigate(Routes.MARKET) },
                                 onOpenReels = { navController.navigate(Routes.dashboard("reels")) },
@@ -752,6 +753,11 @@ class MainActivity : FragmentActivity() {
                         }
                         composable(Routes.LIVE_AI) {
                             com.example.mistreal_mini.ui.liveai.LiveAiScreen(
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+                        composable(Routes.LIVE_AVATAR) {
+                            com.example.mistreal_mini.ui.liveavatar.LiveAvatarScreen(
                                 onBack = { navController.popBackStack() }
                             )
                         }

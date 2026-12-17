@@ -68,6 +68,7 @@ fun ChatScreen(
     onDashboardClick: () -> Unit,
     onArchiveClick: () -> Unit,
     onLiveAiClick: () -> Unit = {},
+    onLiveAvatarClick: () -> Unit = {},
     // Moved here from Dashboard's own bottomBar — this 5-button row now lives
     // on each of its 5 destination screens instead, so jumping between them
     // doesn't require detouring back through Dashboard every time.
@@ -419,8 +420,23 @@ fun ChatScreen(
                         IconButton(onClick = onDashboardClick) {
                             Icon(Icons.Default.Psychology, "Intelligence Hub", tint = MaterialTheme.colorScheme.primary)
                         }
-                        IconButton(onClick = onLiveAiClick) {
-                            Icon(Icons.Default.Videocam, "Live AI", tint = MaterialTheme.colorScheme.primary)
+                        Box {
+                            var showLiveAiMenu by remember { mutableStateOf(false) }
+                            IconButton(onClick = { showLiveAiMenu = true }) {
+                                Icon(Icons.Default.Videocam, "Live AI", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            DropdownMenu(expanded = showLiveAiMenu, onDismissRequest = { showLiveAiMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Voice Chat") },
+                                    leadingIcon = { Icon(Icons.Default.Mic, null) },
+                                    onClick = { showLiveAiMenu = false; onLiveAiClick() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Video Avatar (Pro)") },
+                                    leadingIcon = { Icon(Icons.Default.Videocam, null) },
+                                    onClick = { showLiveAiMenu = false; onLiveAvatarClick() }
+                                )
+                            }
                         }
                         IconButton(onClick = { viewModel.refreshSocialContacts() }) { Icon(Icons.Default.Sync, "Sync") }
                         IconButton(onClick = onSettingsClick) { Icon(Icons.Default.Settings, "Settings") }

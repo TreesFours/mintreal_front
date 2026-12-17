@@ -179,6 +179,12 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    fun provideLiveAvatarApiService(retrofit: Retrofit): com.example.mistreal_mini.data.api.LiveAvatarApiService {
+        return retrofit.create(com.example.mistreal_mini.data.api.LiveAvatarApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
     fun provideCloudStorageApiService(retrofit: Retrofit): com.example.mistreal_mini.data.api.CloudStorageApiService {
         return retrofit.create(com.example.mistreal_mini.data.api.CloudStorageApiService::class.java)
     }

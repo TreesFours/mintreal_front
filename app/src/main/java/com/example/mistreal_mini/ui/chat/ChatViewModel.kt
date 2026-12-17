@@ -228,6 +228,37 @@ class ChatViewModel @Inject constructor(
         toggleHandsFree(false)
     }
 
+    // Live AI Video Avatar -- reuses the exact same listen/send loop as
+    // plain turn-based voice above, but diverts the reply away from this
+    // app's own TTS/VoiceFx pipeline (see the isAvatarModeActive branch in
+    // performChatRequest's Resource.Success handling) since HeyGen's own
+    // voice+lip-sync speaks the reply instead. LiveAvatarViewModel/Screen
+    // own the actual HeyGen session; this is just the chat-turn plumbing.
+    private val _isAvatarModeActive = MutableStateFlow(false)
+    val isAvatarModeActive: StateFlow<Boolean> = _isAvatarModeActive.asStateFlow()
+
+    private val _pendingAvatarReply = MutableStateFlow<String?>(null)
+    val pendingAvatarReply: StateFlow<String?> = _pendingAvatarReply.asStateFlow()
+
+    fun consumePendingAvatarReply(): String? {
+        val reply = _pendingAvatarReply.value
+        _pendingAvatarReply.value = null
+        return reply
+    }
+
+    fun startAvatarMode() {
+        _isAvatarModeActive.value = true
+        startLiveVoiceMode()
+    }
+
+    fun stopAvatarMode() {
+        _isAvatarModeActive.value = false
+        stopLiveVoiceMode()
+    }
+
+    /** Call once the avatar has finished speaking a turn (e.g. after HeyGen's reported duration elapses) to resume listening -- same re-arm logic as a normal voice note finishing playback. */
+    fun onAvatarSpeechFinished() = onVoiceNotePlaybackFinished()
+
     fun onVoiceNotePlaybackFinished() {
         if (_isLiveVoiceModeActive.value) {
             // The reply just finished playing through the speaker -- safe to
@@ -1931,7 +1962,12 @@ class ChatViewModel @Inject constructor(
                         // voice-note send, or a turn in hands-free Conversation Mode)
                         // is rendered to a file and shown as a replayable bubble instead
                         // of only ever being spoken once through the speaker.
-                        if (_isTtsEnabled.value && (_isHandsFreeActive.value || isVoiceRequest)) {
+                        if (_isAvatarModeActive.value) {
+                            // HeyGen's own voice + lip-sync speaks this reply --
+                            // this app's TTS/VoiceFx pipeline below is deliberately
+                            // skipped for this mode, not run redundantly.
+                            _pendingAvatarReply.value = TextSanitizer.sanitizeForTts(cleanContent)
+                        } else if (_isTtsEnabled.value && (_isHandsFreeActive.value || isVoiceRequest)) {
                             val speechContent = TextSanitizer.sanitizeForTts(cleanContent)
                             val outputFile = java.io.File(context.cacheDir, "ai_voice_note_${System.currentTimeMillis()}.wav")
 

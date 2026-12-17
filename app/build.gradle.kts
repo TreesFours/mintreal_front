@@ -148,6 +148,18 @@ dependencies {
         exclude(group = "org.json", module = "json")
     }
 
+    // Live AI Video Avatar — LiveKit's own Android SDK joins the WebRTC
+    // room HeyGen's streaming.new hands back a url/token for. HeyGen's
+    // officially-supported client path is via LiveKit's room/participant
+    // abstraction, not raw PeerConnection signaling, so this is a second,
+    // separate WebRTC stack alongside stream-webrtc-android above (that one
+    // is Watch Hub's own peer-to-peer signaling, unrelated to this).
+    implementation("io.livekit:livekit-android:2.32.0")
+    // RoomScope/rememberTracks/VideoTrackView -- the officially documented
+    // Compose path, declarative room-connection lifecycle instead of
+    // hand-managing a SurfaceViewRenderer ourselves.
+    implementation("io.livekit:livekit-android-compose-components:2.4.1")
+
     // Watch Hub Phase 3 — Nearby Connections handles the Bluetooth/Wi-Fi-
     // Direct/local-hotspot discovery and link negotiation itself (don't
     // hand-roll raw BluetoothSocket/WifiP2pManager); used here purely as an

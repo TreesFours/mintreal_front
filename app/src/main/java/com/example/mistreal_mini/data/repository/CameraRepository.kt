@@ -27,4 +27,13 @@ class CameraRepository @Inject constructor(
         if (response.success) Resource.Success(response.cameras ?: emptyList())
         else Resource.Error(response.error ?: "Failed to load cameras")
     }
+
+    /** Real public webcams (Windy), paginated — [WebcamsPage.total] lets the caller know when it's reached the end. */
+    suspend fun getWebcams(offset: Int, limit: Int): Resource<WebcamsPage> = safeApiCall("Failed to load webcams") {
+        val response = api.getWebcams(offset, limit)
+        if (response.success) Resource.Success(WebcamsPage(response.webcams ?: emptyList(), response.total))
+        else Resource.Error(response.error ?: "Failed to load webcams")
+    }
 }
+
+data class WebcamsPage(val webcams: List<CameraProfileDto>, val total: Int)

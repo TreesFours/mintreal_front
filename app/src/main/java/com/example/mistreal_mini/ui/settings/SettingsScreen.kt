@@ -1696,6 +1696,9 @@ fun SettingsScreen(
                     MediaGenProviderSection(viewModel, "video_gen", "VIDEO GENERATION PROVIDER", "Our Recommended (Veo)")
 
                     Spacer(modifier = Modifier.height(24.dp))
+                    MediaGenProviderSection(viewModel, "video_avatar", "LIVE AVATAR PROVIDER", "Mistreal Pro (HeyGen)")
+
+                    Spacer(modifier = Modifier.height(24.dp))
                     CloudStorageSettingsSection()
 
                     Spacer(modifier = Modifier.height(24.dp))

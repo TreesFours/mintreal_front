@@ -465,7 +465,11 @@ fun ByokVoiceSettingsSection(viewModel: SettingsViewModel) {
  */
 @Composable
 fun MediaGenProviderSection(viewModel: SettingsViewModel, capability: String, title: String, recommendedLabel: String) {
-    val response by (if (capability == "image_gen") viewModel.imageGenConfigs else viewModel.videoGenConfigs).collectAsState()
+    val response by (when (capability) {
+        "image_gen" -> viewModel.imageGenConfigs
+        "video_gen" -> viewModel.videoGenConfigs
+        else -> viewModel.videoAvatarConfigs
+    }).collectAsState()
     val isSaving by viewModel.isSavingMediaProvider.collectAsState()
 
     var isAdding by remember { mutableStateOf(false) }
