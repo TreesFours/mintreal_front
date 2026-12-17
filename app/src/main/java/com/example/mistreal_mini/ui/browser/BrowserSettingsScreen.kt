@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -25,6 +26,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 @Composable
 fun BrowserProxySettingsContent(viewModel: BrowserSettingsViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsState()
+    val saveHistoryEnabled by viewModel.saveHistoryEnabled.collectAsState()
     var type by remember { mutableStateOf(settings.type) }
     var host by remember { mutableStateOf(settings.host) }
     var port by remember { mutableStateOf(settings.port.toString()) }
@@ -44,6 +46,29 @@ fun BrowserProxySettingsContent(viewModel: BrowserSettingsViewModel = hiltViewMo
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
+            // Off by default — nothing is remembered about where you've
+            // been unless you turn this on yourself. Turning it off also
+            // clears whatever was already saved (see PreferenceManager.
+            // setBrowserSaveHistory).
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Save browsing history", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Off by default. Stored only on this device, never sent anywhere.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.ui.graphics.Color.Gray
+                    )
+                }
+                Switch(checked = saveHistoryEnabled, onCheckedChange = { viewModel.setSaveHistory(it) })
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(24.dp))
+
             Text("Proxy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(8.dp))
             Text(

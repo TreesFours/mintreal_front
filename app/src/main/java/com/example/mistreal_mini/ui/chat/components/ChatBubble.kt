@@ -56,7 +56,11 @@ fun ChatBubble(
     onReplyClick: ((ChatMessage) -> Unit)? = null,
     // Precomputed by the caller (which holds the full message list) — the
     // truncated content of whichever message this one is a reply to.
-    repliedToPreview: String? = null
+    repliedToPreview: String? = null,
+    // Links inside a message's own text (LinkableText below) default to
+    // the system browser when this isn't provided — pass this to keep a
+    // tapped link inside the app's own in-app browser instead.
+    onOpenBrowser: ((String) -> Unit)? = null
 ) {
     val isUser = message.role == "user"
     val align = if (isUser) Alignment.End else Alignment.Start
@@ -440,7 +444,8 @@ fun ChatBubble(
                         } else {
                             LinkableText(
                                 text = displayContent,
-                                textColor = textColor
+                                textColor = textColor,
+                                onOpenBrowser = onOpenBrowser
                             )
                         }
                     }

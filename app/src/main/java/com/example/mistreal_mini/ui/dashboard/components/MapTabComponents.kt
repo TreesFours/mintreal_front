@@ -143,6 +143,57 @@ fun HistoryTabView(
     }
 }
 
+private fun formatTripDistance(meters: Double, unit: String): String = when (unit) {
+    "ft" -> "${(meters * 3.28084).toInt()} ft"
+    "mi" -> String.format("%.1f mi", meters / 1609.34)
+    "km" -> String.format("%.1f km", meters / 1000.0)
+    else -> "${meters.toInt()} m"
+}
+
+private fun formatTripDuration(seconds: Long): String {
+    val m = seconds / 60
+    val s = seconds % 60
+    return "%d:%02d".format(m, s)
+}
+
+@Composable
+fun NavHistoryTabView(viewModel: TacticalMapViewModel) {
+    val trips by viewModel.navigationHistory.collectAsStateWithLifecycle()
+    val unit by viewModel.mapMeasureUnit.collectAsStateWithLifecycle()
+
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        if (trips.isEmpty()) {
+            item {
+                Box(modifier = Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+                    Text("No trips yet — start navigation from a route to save one here.", color = Color.Gray, fontSize = 12.sp)
+                }
+            }
+        } else {
+            items(trips, key = { it.id }) { entry ->
+                val arrived = entry.outcome == "ARRIVED"
+                ListItem(
+                    headlineContent = { Text("${entry.startLabel} → ${entry.destLabel}", fontWeight = FontWeight.Black, fontSize = 13.sp) },
+                    supportingContent = {
+                        Text(
+                            "${java.text.SimpleDateFormat("MMM dd, HH:mm").format(java.util.Date(entry.timestamp))} · " +
+                                "${formatTripDuration(entry.durationSeconds)} · ${formatTripDistance(entry.distanceMeters, unit)} · " +
+                                entry.outcome,
+                            fontSize = 9.sp,
+                            color = if (arrived) MaterialTheme.colorScheme.primary else Color.Gray
+                        )
+                    },
+                    trailingContent = {
+                        IconButton(onClick = { viewModel.deleteNavigationHistoryEntry(entry.id) }) {
+                            Icon(Icons.Default.Delete, null, tint = Color.Red.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                        }
+                    },
+                    modifier = Modifier.clickable { viewModel.focusOnNavigationHistoryEntry(entry) }
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun IntelTabView(
     viewModel: TacticalMapViewModel,
@@ -155,7 +206,8 @@ fun IntelTabView(
     onSaveLogEntry: (IntelLogEntry) -> Unit = {},
     deviceBearing: Float? = null,
     onOpenBusinessProfile: (ownerDeviceId: String, ownerName: String?, ownerPhotoUrl: String?, businessId: String?) -> Unit = { _, _, _, _ -> },
-    onOpenSource: (String) -> Unit = {}
+    onOpenSource: (String) -> Unit = {},
+    onRenderAsImage: (SavedIntelEntity) -> Unit = {}
 ) {
     // One-shot fetch, not a live watch -- good enough for "roughly this way"
     // on a static list; the full compass/route features elsewhere already
@@ -235,6 +287,11 @@ fun IntelTabView(
                     },
                     trailingContent = {
                         Row {
+                            if (intel.type == "SURVEY_LINE" || intel.type == "ARCH_LINE") {
+                                IconButton(onClick = { onRenderAsImage(intel) }) {
+                                    Icon(Icons.Default.Architecture, "Discuss & Render with AI", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+                                }
+                            }
                             IconButton(onClick = { onDiscussIntel(intel) }) {
                                 Icon(Icons.Default.Psychology, "Discuss with AI", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             }

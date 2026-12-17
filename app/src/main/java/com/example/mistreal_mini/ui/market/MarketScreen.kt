@@ -39,7 +39,6 @@ import com.example.mistreal_mini.data.api.MarketQuote
 import com.example.mistreal_mini.data.api.RemoteBusiness
 import com.example.mistreal_mini.data.api.RemoteDiscoveryPoi
 import com.example.mistreal_mini.ui.business.BusinessCategories
-import com.example.mistreal_mini.ui.business.BusinessResultCard
 import com.example.mistreal_mini.ui.dashboard.components.ads.AdHostViewModel
 import com.example.mistreal_mini.ui.dashboard.components.ads.AdMediaView
 
@@ -76,6 +75,11 @@ fun MarketScreen(
     onOpenReels: () -> Unit = {},
     onOpenWatchHub: () -> Unit = {},
     onOpenChat: () -> Unit = {},
+    // A business's own "website" link should open the same in-app browser
+    // every other content link in this app uses -- was a raw ACTION_VIEW
+    // hand-off to an external browser, the one inconsistency found when
+    // auditing every link-opening call site in the app.
+    onOpenBrowser: (String) -> Unit = {},
     // Shared instance with the rest of the app (see MainActivity) — lets a
     // ticker's chart dialog open the same AI drafting popup the Intelligence
     // feed's "AI Analysis" buttons already use, with zero separate AI wiring.
@@ -162,6 +166,21 @@ fun MarketScreen(
             // staircase and scrolling in alternating directions so they
             // read as one continuous rolling motif, not three identical
             // rows. Tapping any chip opens the real chart popup below.
+            // Honest empty state if the backend returned nothing at all —
+            // no fallback fake prices (there used to be a hardcoded 30-quote
+            // list standing in here; TickerRibbon's own empty guard already
+            // renders nothing per-row, this just covers the "all three are
+            // empty" case with an explicit message instead of silence).
+            if (tickerBands.isEmpty()) {
+                item {
+                    Text(
+                        "Market data unavailable.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.Gray,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
             item { TickerRibbon(label = "CRYPTO", quotes = tickerBands["crypto"].orEmpty(), step = 0, onSelect = { viewModel.selectTicker(it.symbol, it.assetClass ?: "crypto") }) }
             item { TickerRibbon(label = "FOREX", quotes = tickerBands["forex"].orEmpty(), step = 1, onSelect = { viewModel.selectTicker(it.symbol, it.assetClass ?: "forex") }) }
             item { TickerRibbon(label = "TICKERS & COMMODITIES", quotes = tickerBands["tickers"].orEmpty(), step = 2, onSelect = { viewModel.selectTicker(it.symbol, it.assetClass ?: "commodity") }) }
@@ -295,13 +314,21 @@ fun MarketScreen(
                         }
                     }
                 } else if (nativeResults.isNotEmpty()) {
-                    items(nativeResults) { business ->
-                        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                            BusinessResultCard(
-                                business,
-                                onContact = { onContactBusiness(business) },
-                                onClick = { onViewBusinessDetail(business) }
-                            )
+                    items(nativeResults.chunked(2)) { rowBusinesses ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowBusinesses.forEach { business ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    BusinessGridCard(
+                                        business,
+                                        onContact = { onContactBusiness(business) },
+                                        onClick = { onViewBusinessDetail(business) }
+                                    )
+                                }
+                            }
+                            if (rowBusinesses.size < 2) Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 } else if (externalResults.isNotEmpty()) {
@@ -315,7 +342,7 @@ fun MarketScreen(
                     }
                     items(externalResults) { poi ->
                         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                            ExternalResultCard(poi)
+                            ExternalResultCard(poi, onOpenBrowser)
                         }
                     }
                 } else {
@@ -381,16 +408,24 @@ fun MarketScreen(
                         )
                     }
                 } else {
-                    items(adverts) { advert ->
-                        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                            AdvertCard(
-                                advert = advert,
-                                onClick = {
-                                    advert.ownerDeviceId?.let { ownerDeviceId ->
-                                        onViewOwnerProfile(ownerDeviceId, advert.ownerName, advert.ownerPhotoUrl, advert.businessId)
-                                    }
+                    items(adverts.chunked(2)) { rowAdverts ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowAdverts.forEach { advert ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    AdvertCard(
+                                        advert = advert,
+                                        onClick = {
+                                            advert.ownerDeviceId?.let { ownerDeviceId ->
+                                                onViewOwnerProfile(ownerDeviceId, advert.ownerName, advert.ownerPhotoUrl, advert.businessId)
+                                            }
+                                        }
+                                    )
                                 }
-                            )
+                            }
+                            if (rowAdverts.size < 2) Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -442,8 +477,8 @@ fun MarketScreen(
                 isPosting = viewModel.isPostingAdvert.collectAsState().value,
                 error = viewModel.advertPostError.collectAsState().value,
                 onDismiss = { showPostAdvertDialog = false },
-                onPost = { title, description, price, category, imageUri ->
-                    viewModel.postAdvert(business.businessId, title, description, price, category, imageUri, context) { success ->
+                onPost = { title, description, price, originalPrice, category, imageUri ->
+                    viewModel.postAdvert(business.businessId, title, description, price, originalPrice, category, imageUri, context) { success ->
                         if (success) showPostAdvertDialog = false
                     }
                 }
@@ -452,29 +487,80 @@ fun MarketScreen(
     }
 }
 
+/**
+ * Image-forward grid card (image on top, details below) replacing the old
+ * thumbnail+row layout — meant to sit two-up in a chunked grid, same visual
+ * language as a typical e-commerce product tile. Price/discount only render
+ * from real seller-entered data (RemoteAdvert.price/originalPrice); there is
+ * no fabricated rating or markdown anywhere in this card.
+ */
 @Composable
 private fun AdvertCard(advert: com.example.mistreal_mini.data.api.RemoteAdvert, onClick: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!advert.imageUrl.isNullOrBlank()) {
-                coil.compose.AsyncImage(
-                    model = advert.imageUrl,
-                    contentDescription = advert.title,
-                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(advert.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
-                advert.price?.let {
-                    Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        Column {
+            Box {
+                if (!advert.imageUrl.isNullOrBlank()) {
+                    coil.compose.AsyncImage(
+                        model = advert.imageUrl,
+                        contentDescription = advert.title,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Language, null, tint = Color.Gray, modifier = Modifier.size(32.dp))
+                    }
                 }
-                Text(advert.category, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                Text("by ${advert.ownerName ?: "Unknown"}", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                discountPercent(advert.price, advert.originalPrice)?.let { pct ->
+                    Surface(
+                        shape = RoundedCornerShape(bottomEnd = 8.dp),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.align(Alignment.TopStart)
+                    ) {
+                        Text(
+                            "-$pct%", color = Color.White, fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+            Column(modifier = Modifier.padding(8.dp)) {
+                Text(advert.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                Spacer(modifier = Modifier.height(2.dp))
+                advert.price?.let {
+                    Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+                }
+                if (!advert.originalPrice.isNullOrBlank() && advert.originalPrice != advert.price) {
+                    Text(
+                        advert.originalPrice,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.Gray,
+                        textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(advert.category, style = MaterialTheme.typography.labelSmall, color = Color.Gray, maxLines = 1)
+                Text("by ${advert.ownerName ?: "Unknown"}", style = MaterialTheme.typography.labelSmall, color = Color.Gray, maxLines = 1)
             }
         }
     }
+}
+
+/**
+ * Only ever returns a value when BOTH prices are real and parse to actual
+ * numbers with originalPrice genuinely higher — otherwise null, so the badge
+ * never shows a fabricated or nonsensical percentage. Strips everything but
+ * digits/decimal point since price is free-text ("₦1,200", "$9.99", "40").
+ */
+private fun discountPercent(price: String?, originalPrice: String?): Int? {
+    val current = price?.filter { it.isDigit() || it == '.' }?.toDoubleOrNull() ?: return null
+    val original = originalPrice?.filter { it.isDigit() || it == '.' }?.toDoubleOrNull() ?: return null
+    if (original <= current || original <= 0.0) return null
+    return (((original - current) / original) * 100).toInt().coerceIn(1, 99)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -483,11 +569,12 @@ private fun PostAdvertDialog(
     isPosting: Boolean,
     error: String?,
     onDismiss: () -> Unit,
-    onPost: (title: String, description: String?, price: String?, category: String, imageUri: android.net.Uri?) -> Unit
+    onPost: (title: String, description: String?, price: String?, originalPrice: String?, category: String, imageUri: android.net.Uri?) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("") }
+    var originalPrice by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(BusinessCategories.first()) }
     var imageUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val imagePicker = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -502,6 +589,13 @@ private fun PostAdvertDialog(
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = price, onValueChange = { price = it }, label = { Text("Price") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = originalPrice,
+                    onValueChange = { originalPrice = it },
+                    label = { Text("Original price (optional — shows as a discount)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(BusinessCategories) { cat ->
                         FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
@@ -519,7 +613,7 @@ private fun PostAdvertDialog(
             Button(
                 enabled = title.isNotBlank() && !isPosting,
                 onClick = {
-                    onPost(title, description.ifBlank { null }, price.ifBlank { null }, category, imageUri)
+                    onPost(title, description.ifBlank { null }, price.ifBlank { null }, originalPrice.ifBlank { null }, category, imageUri)
                 }
             ) {
                 if (isPosting) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -877,8 +971,60 @@ private fun TickerChip(quote: MarketQuote, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Business-grid counterpart to AdvertCard — same image-on-top tile shape,
+ * but a business isn't a priced product, so the bottom block shows what's
+ * actually real instead: category and confirmedMeetupsCount (an existing
+ * field, not a fabricated star rating — see RemoteBusiness, no rating field
+ * exists anywhere in this model).
+ */
 @Composable
-private fun ExternalResultCard(poi: RemoteDiscoveryPoi) {
+private fun BusinessGridCard(business: RemoteBusiness, onContact: () -> Unit, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Column {
+            if (!business.logoUrl.isNullOrBlank()) {
+                coil.compose.AsyncImage(
+                    model = business.logoUrl,
+                    contentDescription = business.name,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                )
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Person, null, tint = Color.Gray, modifier = Modifier.size(32.dp))
+                }
+            }
+            Column(modifier = Modifier.padding(8.dp)) {
+                Text(business.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(business.category, style = MaterialTheme.typography.labelSmall, color = Color.Gray, maxLines = 1)
+                if (business.confirmedMeetupsCount > 0) {
+                    Text(
+                        "${business.confirmedMeetupsCount} confirmed meetups",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = onContact,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Icon(Icons.Default.Call, null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Contact", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExternalResultCard(poi: RemoteDiscoveryPoi, onOpenBrowser: (String) -> Unit) {
     val context = LocalContext.current
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -906,9 +1052,7 @@ private fun ExternalResultCard(poi: RemoteDiscoveryPoi) {
                     }
                     if (website != null) {
                         Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedButton(onClick = {
-                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(website)))
-                        }) {
+                        OutlinedButton(onClick = { onOpenBrowser(website) }) {
                             Icon(Icons.Default.Language, null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Website")

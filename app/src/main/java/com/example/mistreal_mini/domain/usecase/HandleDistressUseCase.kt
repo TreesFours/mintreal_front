@@ -26,15 +26,20 @@ class HandleDistressUseCase @Inject constructor(
     suspend operator fun invoke(
         deviceId: String,
         distressSignature: String = "Audio Spike Detected",
-        triggerType: String = "manual"
+        triggerType: String = "manual",
+        meetupId: Int? = null
     ): Resource<com.example.mistreal_mini.data.api.EmergencyAlertFireResponse> {
+        // Fail closed, same as GuardianViewModel.saveSafeZoneHere()/resolveAlert() —
+        // never fire with a fabricated (0.0, 0.0) fix standing in for a real one.
         val location = locationHelper.getCurrentLocation()
+            ?: return Resource.Error("Location unavailable — enable location services to send SOS.")
         return infoRepository.fireEmergencyAlert(
             deviceId = deviceId,
-            latitude = location?.latitude ?: 0.0,
-            longitude = location?.longitude ?: 0.0,
+            latitude = location.latitude,
+            longitude = location.longitude,
             distressSignature = distressSignature,
-            triggerType = triggerType
+            triggerType = triggerType,
+            meetupId = meetupId
         )
     }
 }

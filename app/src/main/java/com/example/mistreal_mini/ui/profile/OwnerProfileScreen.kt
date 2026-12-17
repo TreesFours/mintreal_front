@@ -1,18 +1,11 @@
 package com.example.mistreal_mini.ui.profile
 
-import android.app.Activity
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -76,34 +69,35 @@ fun OwnerProfileScreen(
         if (!isOwnProfile) viewModel.checkLiveBroadcast(revieweeDeviceId)
     }
 
-    var currentPhotoUrl by remember { mutableStateOf(ownerPhotoUrl) }
-    var occupationText by remember { mutableStateOf("Tactical Specialist") }
-    var locationTownText by remember { mutableStateOf("Lagos, Nigeria") }
+    // Real occupation/location, loaded from the backend-synced settings
+    // endpoint — previously local `remember` state seeded with hardcoded
+    // "Tactical Specialist"/"Lagos, Nigeria" defaults for every user, with
+    // edits that were never saved anywhere.
+    val savedOccupation by viewModel.occupation.collectAsState()
+    val savedLocationTown by viewModel.locationTown.collectAsState()
+    var occupationText by remember { mutableStateOf("") }
+    var locationTownText by remember { mutableStateOf("") }
     var isEditingProfile by remember { mutableStateOf(false) }
-
-    var userPhotos by remember { mutableStateOf(mutableStateListOf<String>()) }
-    var showFullPhotoGrid by remember { mutableStateOf(false) }
-    var enlargedPhotoUrl by remember { mutableStateOf<String?>(null) }
     var showFriendsList by remember { mutableStateOf(false) }
 
-    val connectedFriends = socialStats.map {
-        ProfileFriend(it.platform, it.platform.uppercase() + " User", null, "${it.followers ?: it.friends ?: 0} Connections")
+    LaunchedEffect(savedOccupation, savedLocationTown) {
+        occupationText = savedOccupation ?: ""
+        locationTownText = savedLocationTown ?: ""
     }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            currentPhotoUrl = uri.toString()
-            userPhotos.add(uri.toString())
-        }
-    }
-
-    val galleryPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        uris.forEach { userPhotos.add(it.toString()) }
+    // These are connected social platforms, not real friends/connections —
+    // relabeled below to say so honestly instead of presenting platform
+    // stats as if they were a friends list.
+    val connectedPlatformStats = socialStats.map {
+        ProfileFriend(it.platform, it.platform.uppercase(), null, "${it.followers ?: it.friends ?: 0} followers")
     }
 
     LaunchedEffect(revieweeDeviceId) {
         viewModel.loadProfile(revieweeDeviceId)
-        if (isOwnProfile) needsViewModel.loadMySkills()
+        if (isOwnProfile) {
+            needsViewModel.loadMySkills()
+            viewModel.loadMyProfileDetails(revieweeDeviceId)
+        }
     }
 
     Scaffold(
@@ -113,7 +107,12 @@ fun OwnerProfileScreen(
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
                 actions = {
                     if (isOwnProfile) {
-                        IconButton(onClick = { isEditingProfile = !isEditingProfile }) {
+                        IconButton(onClick = {
+                            if (isEditingProfile) {
+                                viewModel.saveMyProfileDetails(revieweeDeviceId, occupationText, locationTownText)
+                            }
+                            isEditingProfile = !isEditingProfile
+                        }) {
                             Icon(if (isEditingProfile) Icons.Default.Check else Icons.Default.Edit, contentDescription = "Edit Profile")
                         }
                         IconButton(onClick = { onOpenSettings("TACTICAL IDENTITY") }) {
@@ -153,27 +152,23 @@ fun OwnerProfileScreen(
                         modifier = Modifier.padding(16.dp).fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // User Profile Avatar (Left)
+                        // User Profile Avatar (Left) — displays the real
+                        // ownerPhotoUrl passed into this screen; editing it
+                        // isn't offered here since there's no general-purpose
+                        // avatar-upload endpoint for a plain user profile
+                        // (only a business's owner photo can be uploaded,
+                        // via the Business Hub's own real flow).
                         Box(
                             modifier = Modifier
                                 .size(68.dp)
                                 .clip(CircleShape)
-                                .background(Color.DarkGray)
-                                .clickable(enabled = isOwnProfile) { photoPickerLauncher.launch("image/*") },
+                                .background(Color.DarkGray),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (!currentPhotoUrl.isNullOrBlank()) {
-                                AsyncImage(model = currentPhotoUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            if (!ownerPhotoUrl.isNullOrBlank()) {
+                                AsyncImage(model = ownerPhotoUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             } else {
                                 Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(36.dp))
-                            }
-                            if (isOwnProfile) {
-                                Box(
-                                    modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.CameraAlt, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
                             }
                         }
 
@@ -182,18 +177,23 @@ fun OwnerProfileScreen(
                         // User Info (Center)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(ownerName ?: "This User", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
-                            Text(occupationText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            Text("📍 $locationTownText", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                            Text(
+                                occupationText.ifBlank { "No occupation set" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text("📍 ${locationTownText.ifBlank { "No location set" }}", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
                         }
 
-                        // Business Hub Avatar / Storefront Link (Right)
+                        // Business Hub badge (Right) — display-only; no real
+                        // storefront destination exists from this screen yet.
                         if (!businessId.isNullOrBlank()) {
                             Box(
                                 modifier = Modifier
                                     .size(54.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                    .clickable { /* Navigate to Business Storefront */ },
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -266,12 +266,14 @@ fun OwnerProfileScreen(
                 }
             }
 
-            // Star Rep Rating Button (Visiting another profile)
+            // Real review count — the previous "REPUTATION SCORE" here was a
+            // random number regenerated every render, with a "RATE USER"
+            // button that incremented a local int and called nothing.
+            // There's no star-rating field anywhere in the Review model to
+            // build a real average from, so this shows an honest count of
+            // actual reviews instead of fabricating a score.
             if (!isOwnProfile) {
                 item {
-                    var hasRated by remember { mutableStateOf(false) }
-                    var starCount by remember { mutableIntStateOf((4500..6500).random()) }
-
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
@@ -280,32 +282,13 @@ fun OwnerProfileScreen(
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp).fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Star, "Star Rep", tint = Color.Yellow, modifier = Modifier.size(24.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text("REPUTATION SCORE", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                                    Text("$starCount STARS", fontWeight = FontWeight.Black, fontSize = 14.sp, color = Color.Yellow)
-                                }
-                            }
-
-                            Button(
-                                onClick = {
-                                    if (!hasRated) {
-                                        hasRated = true
-                                        starCount += 1
-                                    }
-                                },
-                                enabled = !hasRated,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.Yellow, contentColor = Color.Black),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Default.StarRate, null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (hasRated) "RATED ⭐" else "RATE USER", fontWeight = FontWeight.Black, fontSize = 11.sp)
+                            Icon(Icons.Default.Star, "Reviews", tint = Color.Yellow, modifier = Modifier.size(24.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text("REVIEWS RECEIVED", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                                Text("${reviews.size}", fontWeight = FontWeight.Black, fontSize = 14.sp, color = Color.Yellow)
                             }
                         }
                     }
@@ -339,7 +322,10 @@ fun OwnerProfileScreen(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(socialStats) { stat ->
                                 AssistChip(
-                                    onClick = { /* Disconnect option if own profile */ },
+                                    // Routes to the real connections screen (where
+                                    // disconnect actually lives) on your own profile;
+                                    // informational-only when viewing someone else's.
+                                    onClick = { if (isOwnProfile) onOpenSocialConnections() },
                                     label = { Text(stat.platform.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold) },
                                     leadingIcon = {
                                         Icon(
@@ -356,7 +342,8 @@ fun OwnerProfileScreen(
                 }
             }
 
-            // Friends / Connected Profiles (First Green Line in Screenshot)
+            // Connected Platforms (relabeled — this is connected social
+            // platforms, not a real friends/connections list)
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth().clickable { showFriendsList = !showFriendsList },
@@ -372,77 +359,23 @@ fun OwnerProfileScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.People, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("FRIENDS & CONNECTED PROFILES (${connectedFriends.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text("CONNECTED PLATFORMS (${connectedPlatformStats.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                             Icon(if (showFriendsList) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
                         }
 
                         if (showFriendsList) {
                             Spacer(modifier = Modifier.height(12.dp))
-                            connectedFriends.forEach { friend ->
+                            connectedPlatformStats.forEach { platform ->
                                 ListItem(
                                     leadingContent = {
                                         Box(modifier = Modifier.size(36.dp).clip(CircleShape).background(Color.Gray)) {
                                             Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.align(Alignment.Center))
                                         }
                                     },
-                                    headlineContent = { Text(friend.name, fontWeight = FontWeight.Bold, fontSize = 13.sp) },
-                                    supportingContent = { Text(friend.occupation ?: "Mistreal User", fontSize = 10.sp, color = Color.Gray) }
+                                    headlineContent = { Text(platform.name, fontWeight = FontWeight.Bold, fontSize = 13.sp) },
+                                    supportingContent = { Text(platform.occupation ?: "Connected", fontSize = 10.sp, color = Color.Gray) }
                                 )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // User Photo Gallery (Second Green Section in Screenshot)
-            item {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("PHOTO GALLERY", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                        if (isOwnProfile) {
-                            TextButton(onClick = { galleryPickerLauncher.launch("image/*") }) {
-                                Icon(Icons.Default.AddPhotoAlternate, null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Upload Photos", fontSize = 11.sp)
-                            }
-                        }
-                    }
-
-                    if (userPhotos.isEmpty()) {
-                        Text("No photos uploaded yet.", fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(vertical = 8.dp))
-                    } else {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        ) {
-                            items(userPhotos.take(4)) { photoUri ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(80.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { enlargedPhotoUrl = photoUri }
-                                ) {
-                                    AsyncImage(model = photoUri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                }
-                            }
-                            if (userPhotos.size > 4) {
-                                item {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(80.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(MaterialTheme.colorScheme.primaryContainer)
-                                            .clickable { showFullPhotoGrid = true },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text("+${userPhotos.size - 4} MORE", fontWeight = FontWeight.Black, fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    }
-                                }
                             }
                         }
                     }
@@ -474,58 +407,6 @@ fun OwnerProfileScreen(
                         viewModel = viewModel
                     )
                 }
-            }
-        }
-    }
-
-    // Full Photo Gallery Dialog
-    if (showFullPhotoGrid) {
-        Dialog(onDismissRequest = { showFullPhotoGrid = false }) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.fillMaxWidth().height(450.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("ALL GALLERY PHOTOS", fontWeight = FontWeight.Black)
-                        IconButton(onClick = { showFullPhotoGrid = false }) { Icon(Icons.Default.Close, null) }
-                    }
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize().padding(top = 8.dp)
-                    ) {
-                        items(userPhotos) { photoUri ->
-                            Box(
-                                modifier = Modifier
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { enlargedPhotoUrl = photoUri }
-                            ) {
-                                AsyncImage(model = photoUri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Enlarged Photo Viewer
-    if (enlargedPhotoUrl != null) {
-        Dialog(onDismissRequest = { enlargedPhotoUrl = null }) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable { enlargedPhotoUrl = null },
-                contentAlignment = Alignment.Center
-            ) {
-                AsyncImage(model = enlargedPhotoUrl, contentDescription = null, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)))
             }
         }
     }

@@ -80,10 +80,14 @@ class WatchViewerViewModel @Inject constructor(
     private val _outgoingFileProgress = MutableStateFlow<Pair<Long, Long>?>(null)
     val outgoingFileProgress: StateFlow<Pair<Long, Long>?> = _outgoingFileProgress.asStateFlow()
 
-    fun sendFile(uri: android.net.Uri) {
+    // shareGlobally true (default) = host relays this to every other
+    // viewer too, same as a host-picked share. false = stays private
+    // between this viewer and the host only.
+    fun sendFile(uri: android.net.Uri, shareGlobally: Boolean = true) {
         _outgoingFileProgress.value = 0L to 0L
         fileTransferChannel?.sendFile(
             uri,
+            shareGlobally = shareGlobally,
             onProgress = { sent, total -> _outgoingFileProgress.value = sent to total },
             onComplete = { _outgoingFileProgress.value = null }
         )
@@ -240,7 +244,7 @@ class WatchViewerViewModel @Inject constructor(
                     fileTransferChannel = FileTransferChannel(
                         it, context,
                         onIncomingProgress = { fileName, received, total -> _incomingFileState.value = Triple(fileName, received, total) },
-                        onFileReceived = { _, _, file ->
+                        onFileReceived = { _, _, file, _ ->
                             _incomingFileState.value = null
                             _incomingFileCompleted.value = file
                         }

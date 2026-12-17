@@ -50,6 +50,7 @@ data class AiModelResponse(
 
 data class ModelCapabilities(
     val text: Boolean = true,
+    val vision: Boolean = false,
     val imageGen: Boolean = false,
     val videoGen: Boolean = false,
     val voice: Boolean = false

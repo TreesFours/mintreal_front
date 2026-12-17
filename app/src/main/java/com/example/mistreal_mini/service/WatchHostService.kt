@@ -165,10 +165,17 @@ class WatchHostService : Service() {
     // one-host-to-many shape as the video track itself. _outgoingFileProgress
     // reflects whichever viewer's send last reported (fine for v1: this is a
     // "how's the send going" indicator, not a per-viewer delivery receipt).
-    private fun sendFileToViewers(uri: android.net.Uri) {
-        if (fileTransferChannels.isEmpty()) return
+    // [excludeViewerId] skips the relay back to whoever originally sent it in
+    // (see onFileReceived below) — nobody needs their own file echoed back.
+    private fun sendFileToViewers(uri: android.net.Uri, excludeViewerId: String? = null) {
+        val targets = if (excludeViewerId != null) {
+            fileTransferChannels.filterKeys { it != excludeViewerId }.values
+        } else {
+            fileTransferChannels.values
+        }
+        if (targets.isEmpty()) return
         _outgoingFileProgress.value = 0L to 0L
-        fileTransferChannels.values.forEach { transfer ->
+        targets.forEach { transfer ->
             transfer.sendFile(
                 uri,
                 onProgress = { sent, total -> _outgoingFileProgress.value = sent to total },
@@ -358,9 +365,20 @@ class WatchHostService : Service() {
                 dataChannel,
                 applicationContext,
                 onIncomingProgress = { fileName, received, total -> _incomingFileState.value = Triple(fileName, received, total) },
-                onFileReceived = { _, _, file ->
+                onFileReceived = { _, _, file, shareGlobally ->
                     _incomingFileState.value = null
                     _incomingFileCompleted.value = file
+                    // Only relayed to the rest of the room if the sending
+                    // viewer actually chose "share with everyone" — their
+                    // other option is a private send to just the host,
+                    // which stops here (still visible to the host above,
+                    // never forwarded on).
+                    if (shareGlobally) {
+                        val sharedUri = androidx.core.content.FileProvider.getUriForFile(
+                            applicationContext, "${applicationContext.packageName}.fileprovider", file
+                        )
+                        sendFileToViewers(sharedUri, excludeViewerId = event.viewerSocketId)
+                    }
                 }
             )
         }

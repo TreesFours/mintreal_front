@@ -3,13 +3,10 @@ package com.example.mistreal_mini.ui.business
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -51,52 +48,6 @@ val ECommerceCategories = listOf(
     MarketCategoryItem("Beach & Street", "🏖️", Color(0xFFF97316)),
     MarketCategoryItem("Local Shops", "📍", Color(0xFFA855F7))
 )
-
-@Composable
-fun DigitalAssetTicker() {
-    val assets = listOf(
-        "⚡ BTC/USD $91,420 (+2.4%)" to Color(0xFF4CAF50),
-        "💎 ETH/USD $3,380 (+1.8%)" to Color(0xFF4CAF50),
-        "☀️ SOL/USD $195 (+4.2%)" to Color(0xFF4CAF50),
-        "📈 NVDA $142 (+3.1%)" to Color(0xFF4CAF50),
-        "🍎 AAPL $232 (+0.8%)" to Color(0xFF4CAF50),
-        "💱 EUR/USD 1.085" to Color.Cyan,
-        "🇳🇬 USD/NGN 1,680" to Color.Yellow
-    )
-    val scrollState = rememberScrollState()
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            kotlinx.coroutines.delay(30)
-            if (scrollState.value >= scrollState.maxValue) {
-                scrollState.scrollTo(0)
-            } else {
-                scrollState.scrollBy(1f)
-            }
-        }
-    }
-
-    Surface(
-        color = Color(0xFF0F172A),
-        modifier = Modifier.fillMaxWidth().height(32.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize().horizontalScroll(scrollState).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            assets.forEach { (text, color) ->
-                Text(
-                    text = text,
-                    color = color,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text("•", color = Color.Gray, fontSize = 10.sp)
-            }
-        }
-    }
-}
 
 @Composable
 fun JumiaCategoryGrid(
@@ -172,9 +123,6 @@ fun DiscoverySearchScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize()) {
-            // Live Asset Ticker
-            DigitalAssetTicker()
-
             // Search Bar
             OutlinedTextField(
                 value = searchQuery,

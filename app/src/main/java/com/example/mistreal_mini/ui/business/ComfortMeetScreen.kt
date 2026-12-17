@@ -96,7 +96,7 @@ fun ComfortMeetScreen(
                 )
                 else -> {
                     OutlinedButton(
-                        onClick = { viewModel.triggerPanic() },
+                        onClick = { viewModel.triggerPanic(meetupId) },
                         enabled = panicState != PanicState.SENDING,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD32F2F)),
                         border = BorderStroke(1.5.dp, Color(0xFFD32F2F))

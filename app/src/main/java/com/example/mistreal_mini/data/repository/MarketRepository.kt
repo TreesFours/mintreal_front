@@ -96,7 +96,7 @@ class MarketRepository @Inject constructor(
     }
 
     suspend fun deleteAlert(id: Int): Resource<Unit> = safeApiCall("Could not remove alert", logTag = "MarketRepository.deleteAlert($id) failed") {
-        val response = api.deleteAlert(id)
+        val response = api.deleteAlert(id, deviceId)
         if (response.success) Resource.Success(Unit)
         else {
             Timber.w("MarketRepository.deleteAlert(%d): success=false — %s", id, response.error)
@@ -114,7 +114,7 @@ class MarketRepository @Inject constructor(
     }
 
     suspend fun acknowledgeAlert(id: Int): Resource<Unit> = safeApiCall("Could not acknowledge alert", logTag = "MarketRepository.acknowledgeAlert($id) failed") {
-        api.acknowledgeAlert(id)
+        api.acknowledgeAlert(id, deviceId)
         Resource.Success(Unit)
     }
 }

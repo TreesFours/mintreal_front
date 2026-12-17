@@ -11,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.mistreal_mini.ui.dashboard.components.ads.AdHostViewModel
@@ -26,10 +25,9 @@ import com.example.mistreal_mini.ui.dashboard.components.ads.AdMediaView
  * just a far smaller, non-interruptive presentation.
  */
 @Composable
-fun GameAdStrip(modifier: Modifier = Modifier) {
+fun GameAdStrip(modifier: Modifier = Modifier, onOpenBrowser: (String) -> Unit = {}) {
     val adHostViewModel: AdHostViewModel = hiltViewModel()
     val dueAd by adHostViewModel.dueAd.collectAsState()
-    val context = LocalContext.current
 
     val ad = dueAd ?: return
     Row(
@@ -41,9 +39,7 @@ fun GameAdStrip(modifier: Modifier = Modifier) {
             .clickable {
                 adHostViewModel.trackEngagedClick(ad.id)
                 if (!ad.targetUrl.isNullOrBlank()) {
-                    context.startActivity(
-                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(ad.targetUrl))
-                    )
+                    onOpenBrowser(ad.targetUrl)
                 }
             },
         verticalAlignment = Alignment.CenterVertically

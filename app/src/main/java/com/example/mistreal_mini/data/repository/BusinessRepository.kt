@@ -213,6 +213,7 @@ class BusinessRepository @Inject constructor(
     suspend fun addInventoryItem(name: String, price: String?, imageUri: Uri?, businessId: String, context: Context): Resource<Unit> =
         safeApiCall("Failed to add inventory item") {
             val imageBase64 = imageUri?.let { FileUtil.uriToBase64(context, it) }
+            if (imageUri != null && imageBase64 == null) return@safeApiCall Resource.Error("Couldn't read the attached image — try reattaching it.")
             val imageMimeType = imageUri?.let { FileUtil.getMimeType(context, it) }
             val response = api.addBusinessItem(businessId, AddBusinessItemRequest(deviceId, name, price, imageBase64, imageMimeType))
             if (response.success && response.item != null) {
@@ -248,14 +249,16 @@ class BusinessRepository @Inject constructor(
 
     /** Business-only posting — the advert's tap target is always the posting business's owner profile. */
     suspend fun createAdvert(
-        businessId: String, title: String, description: String?, price: String?, category: String,
-        imageUri: Uri?, context: Context
+        businessId: String, title: String, description: String?, price: String?, originalPrice: String?,
+        category: String, imageUri: Uri?, context: Context
     ): Resource<Unit> = safeApiCall("Failed to post advert") {
         val imageBase64 = imageUri?.let { FileUtil.uriToBase64(context, it) }
+        if (imageUri != null && imageBase64 == null) return@safeApiCall Resource.Error("Couldn't read the attached image — try reattaching it.")
         val imageMimeType = imageUri?.let { FileUtil.getMimeType(context, it) }
         val response = api.createAdvert(
             com.example.mistreal_mini.data.api.CreateAdvertRequest(
-                deviceId, businessId, title, description, price, category,
+                deviceId = deviceId, businessId = businessId, title = title, description = description,
+                price = price, originalPrice = originalPrice, category = category,
                 imageUrl = null, imageBase64 = imageBase64, imageMimeType = imageMimeType
             )
         )

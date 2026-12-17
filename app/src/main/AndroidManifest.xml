@@ -82,6 +82,12 @@
             android:foregroundServiceType="mediaProjection" />
 
         <service
+            android:name=".service.recording.ScreenRecordService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <service
             android:name=".service.CallService"
             android:enabled="true"
             android:exported="false"
@@ -128,6 +134,26 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mistreal" />
                 <data android:host="social-connected" />
+            </intent-filter>
+
+            <!-- 📤 Share target: makes Mistreal show up in the system
+                 share sheet from other apps (gallery, browser, etc.), not
+                 just as something that can share OUT. Routed to the Comms
+                 posting flow in MainActivity's onCreate/onNewIntent. -->
+            <intent-filter android:label="Mistreal">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter android:label="Mistreal">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter android:label="Mistreal">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
 

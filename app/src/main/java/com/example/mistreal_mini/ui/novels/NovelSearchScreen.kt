@@ -26,6 +26,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.example.mistreal_mini.data.Resource
 import com.example.mistreal_mini.data.api.NovelSearchResult
+import kotlinx.coroutines.launch
 
 /**
  * Searchable ebook archive against OpenLibrary's full catalog — distinct
@@ -41,13 +42,52 @@ import com.example.mistreal_mini.data.api.NovelSearchResult
 fun NovelSearchScreen(
     onBack: () -> Unit,
     onOpenBrowser: (String) -> Unit,
+    onOpenPdfReader: (title: String, pdfUrl: String) -> Unit = { _, _ -> },
     viewModel: NovelSearchViewModel = hiltViewModel()
 ) {
     val focusManager = LocalFocusManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     val results by viewModel.results.collectAsState()
     val openingWorkKey by viewModel.openingWorkKey.collectAsState()
     val openedUrl by viewModel.openedUrl.collectAsState()
+    val readablePdf by viewModel.readablePdf.collectAsState()
+    var isSavingPdf by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    // A genuinely open PDF was found -- offer Save/Read instead of just
+    // opening the browser (the only option every other result still gets).
+    readablePdf?.let { (title, pdfUrl) ->
+        AlertDialog(
+            onDismissRequest = { viewModel.consumeReadablePdf() },
+            title = { Text(title, maxLines = 2) },
+            text = { Text("This book has a real downloadable PDF — read it here, or save it to your phone.") },
+            confirmButton = {
+                TextButton(onClick = { onOpenPdfReader(title, pdfUrl); viewModel.consumeReadablePdf() }) {
+                    Text("Read in app")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        enabled = !isSavingPdf,
+                        onClick = {
+                            coroutineScope.launch {
+                                isSavingPdf = true
+                                val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80) + ".pdf"
+                                val saved = com.example.mistreal_mini.util.BookDownloader.saveToDownloads(context, pdfUrl, safeName)
+                                isSavingPdf = false
+                                snackbarHostState.showSnackbar(if (saved != null) "Saved to Downloads." else "Couldn't save — try again.")
+                                viewModel.consumeReadablePdf()
+                            }
+                        }
+                    ) { Text(if (isSavingPdf) "Saving…" else "Save PDF") }
+                    TextButton(onClick = { viewModel.consumeReadablePdf() }) { Text("Cancel") }
+                }
+            }
+        )
+    }
 
     LaunchedEffect(openedUrl) {
         openedUrl?.let { url ->
@@ -64,7 +104,8 @@ fun NovelSearchScreen(
                     IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp)) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -102,7 +143,7 @@ fun NovelSearchScreen(
                             NovelSearchRow(
                                 book = book,
                                 isOpening = openingWorkKey == book.workKey,
-                                onClick = { viewModel.openBook(book.workKey) }
+                                onClick = { viewModel.openBook(book.workKey, book.title) }
                             )
                         }
                     }

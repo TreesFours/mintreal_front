@@ -50,8 +50,8 @@ class FaceGuard @Inject constructor(
             })
 
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Mistreal Face Guard")
-            .setSubtitle("Verify identity to unlock social sync")
+            .setTitle("Unlock Mistreal")
+            .setSubtitle("Verify your identity to continue")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
             .build()
 

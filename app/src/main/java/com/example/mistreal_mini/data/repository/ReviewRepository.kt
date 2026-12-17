@@ -46,6 +46,7 @@ class ReviewRepository @Inject constructor(
         voiceUri: Uri?
     ): Resource<Review> = safeApiCall("Failed to submit review") {
         val voiceBase64 = voiceUri?.let { FileUtil.uriToBase64(context, it) }
+        if (voiceUri != null && voiceBase64 == null) return@safeApiCall Resource.Error("Couldn't read the attached voice note — try recording it again.")
         val voiceMimeType = voiceUri?.let { FileUtil.getMimeType(context, it) }
         val response = api.createReview(
             CreateReviewRequest(

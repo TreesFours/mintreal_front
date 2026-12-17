@@ -23,7 +23,16 @@ interface CloudStorageApiService {
 
     @GET("api/cloud-storage/files")
     suspend fun getFiles(@Query("deviceId") deviceId: String, @Query("path") path: String = "/"): CloudStorageFileListResponse
+
+    // Deliberately a separate endpoint from the media-upload pipeline --
+    // no Firebase fallback if the device has no active account, since that
+    // would defeat the point of this being a personal-cloud-only backup.
+    @POST("api/cloud-storage/backup-json")
+    suspend fun backupJson(@Body request: BackupJsonRequest): BackupJsonResponse
 }
+
+data class BackupJsonRequest(val deviceId: String, val path: String, val data: Any)
+data class BackupJsonResponse(val success: Boolean, val url: String? = null, val error: String? = null)
 
 data class CreateCloudStorageConfigRequest(
     val deviceId: String,

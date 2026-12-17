@@ -27,16 +27,19 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -76,6 +79,110 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import java.io.File
+
+// Top-bar tool icons (location/satellite/disaster/AI-render/screenshot/
+// collapse) are built into a list and rendered via LazyRow instead of a
+// fixed Row — a static row ran out of horizontal room as tools were added.
+// A backend-driven version of this list is a later phase; this is the
+// local/static version only.
+data class MapToolbarIcon(
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val label: String,
+    val tint: Color,
+    val onClick: () -> Unit
+)
+
+// A route the user actually computed (not just previewed) -- the source
+// of truth for "Start Navigation," since none of the four showRoute(...)
+// call sites previously kept any record of which endpoints they used once
+// the route was drawn. distanceMeters starts at 0.0 and is filled in once
+// onRouteComputed reports OSRM's real estimate.
+data class ComputedRoute(
+    val start: Triple<Double, Double, String>,
+    val dest: Triple<Double, Double, String>,
+    val distanceMeters: Double = 0.0
+)
+
+// No GeofencingClient/Geofence API anywhere in this app -- this is
+// deliberately just arithmetic (reused for the live arrival check during
+// navigation tracking), not real geofencing infrastructure.
+private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val r = 6371000.0
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val a = kotlin.math.sin(dLat / 2).let { it * it } +
+        Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * kotlin.math.sin(dLon / 2).let { it * it }
+    return r * 2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
+}
+
+// Perimeter sums consecutive-point haversine distance plus a closing
+// segment back to the first point (once there are enough points to treat
+// this as a boundary rather than just a line); area is the standard
+// shoelace formula on an equirectangular-projected (lat/lon -> local
+// meters) copy of the points. Good enough for a plot/room scale -- this
+// app already accepts similar precision tradeoffs elsewhere (OSRM routing).
+private fun polygonPerimeterAndAreaMeters(points: List<Pair<Double, Double>>): Pair<Double, Double> {
+    if (points.size < 2) return 0.0 to 0.0
+    var perimeter = 0.0
+    for (i in 0 until points.size - 1) {
+        perimeter += haversineMeters(points[i].first, points[i].second, points[i + 1].first, points[i + 1].second)
+    }
+    if (points.size < 3) return perimeter to 0.0
+    perimeter += haversineMeters(points.last().first, points.last().second, points.first().first, points.first().second)
+    val meanLat = points.map { it.first }.average()
+    val metersPerDegLat = 111320.0
+    val metersPerDegLon = 111320.0 * kotlin.math.cos(Math.toRadians(meanLat))
+    val xy = points.map { (lat, lon) -> (lon * metersPerDegLon) to (lat * metersPerDegLat) }
+    var area = 0.0
+    for (i in xy.indices) {
+        val j = (i + 1) % xy.size
+        area += xy[i].first * xy[j].second - xy[j].first * xy[i].second
+    }
+    return perimeter to (kotlin.math.abs(area) / 2.0)
+}
+
+private fun formatMeasure(meters: Double, unit: String): String = when (unit) {
+    "ft" -> "${(meters * 3.28084).toInt()} ft"
+    "mi" -> "%.2f mi".format(meters / 1609.34)
+    "km" -> "%.2f km".format(meters / 1000.0)
+    else -> "${meters.toInt()} m"
+}
+
+private fun formatArea(squareMeters: Double, unit: String): String = when (unit) {
+    "ft" -> "${(squareMeters * 10.7639).toInt()} ft²"
+    "mi" -> "%.3f mi²".format(squareMeters / 2_589_988.11)
+    "km" -> "%.3f km²".format(squareMeters / 1_000_000.0)
+    else -> "${squareMeters.toInt()} m²"
+}
+
+private fun unitValueToMeters(value: Double, unit: String): Double = when (unit) {
+    "ft" -> value / 3.28084
+    "mi" -> value * 1609.34
+    "km" -> value * 1000.0
+    else -> value
+}
+
+// Standard spherical direct-geodesic ("destination point given distance and
+// bearing") formula -- lets a point be placed by typed distance+bearing
+// instead of only GPS-walk or map-tap, so a floor plan or land boundary can
+// be drawn entirely by hand if someone wants. Same precision tolerance as
+// haversineMeters/polygonPerimeterAndAreaMeters above -- fine at plot/room
+// scale, not survey-grade.
+private fun destinationPoint(lat: Double, lon: Double, distanceMeters: Double, bearingDegrees: Double): Pair<Double, Double> {
+    val r = 6371000.0
+    val bearingRad = Math.toRadians(bearingDegrees)
+    val lat1 = Math.toRadians(lat)
+    val lon1 = Math.toRadians(lon)
+    val lat2 = kotlin.math.asin(
+        kotlin.math.sin(lat1) * kotlin.math.cos(distanceMeters / r) +
+            kotlin.math.cos(lat1) * kotlin.math.sin(distanceMeters / r) * kotlin.math.cos(bearingRad)
+    )
+    val lon2 = lon1 + kotlin.math.atan2(
+        kotlin.math.sin(bearingRad) * kotlin.math.sin(distanceMeters / r) * kotlin.math.cos(lat1),
+        kotlin.math.cos(distanceMeters / r) - kotlin.math.sin(lat1) * kotlin.math.sin(lat2)
+    )
+    return Math.toDegrees(lat2) to Math.toDegrees(lon2)
+}
 
 data class PendingSave(
     val type: String,
@@ -176,24 +283,35 @@ fun InteractiveMapView(
     // real, useful situational awareness, not a niche filter like a SCAN
     // category.
     var isDisastersVisible by remember { mutableStateOf(true) }
+    // Anonymous crowd-sourced "it's jammed here" markers -- same on-by-default
+    // reasoning as disasters, since it's real (if sparse) situational data.
+    var isJamsVisible by remember { mutableStateOf(true) }
     var isMapReady by remember { mutableStateOf(false) }
     var isComputingRoute by remember { mutableStateOf(false) }
     var routeInfo by remember { mutableStateOf<String?>(null) }
-    
+    // The last route the user actually computed, kept around so "Start
+    // Navigation" knows which two endpoints to track between. Set right
+    // before each of the four showRoute(...) calls below; distance is
+    // filled in once onRouteComputed reports OSRM's real estimate.
+    var lastComputedRoute by remember { mutableStateOf<ComputedRoute?>(null) }
+    var isNavigating by remember { mutableStateOf(false) }
+    var navigationStartedAt by remember { mutableStateOf(0L) }
+
     val history by mapViewModel.locationHistory.collectAsState()
     val intelLog = mapViewModel.intelLog
     var isDrawMode by remember { mutableStateOf(false) }
-    // Pick-any-two-markers routing -- mirrors isDrawMode's own shape (a
-    // toggled mode that changes what a marker tap does). Confirmed with
-    // the user: any two at a time, not a sequential multi-stop chain --
-    // re-picking either point just starts a fresh pair.
-    var routeSelectMode by remember { mutableStateOf(false) }
-    var routeStartPoint by remember { mutableStateOf<Triple<Double, Double, String>?>(null) }
-    // Second way into the same routing feature -- tapping two markers on
-    // the map only works if both points are already visible/pinned there.
-    // pointPickerStage: 0 = closed, 1 = picking the start point, 2 = picking the destination.
-    var pointPickerStage by remember { mutableStateOf(0) }
-    var pointPickerStart by remember { mutableStateOf<Triple<Double, Double, String>?>(null) }
+    // Unified routing: each endpoint (start, destination) can independently
+    // come from a map-marker tap OR the list/search/current-location dialog
+    // -- previously these were two disconnected modes the user had to pick
+    // between up front. routingStage: null = not routing, 1 = picking the
+    // start point, 2 = picking the destination. Confirmed: any two at a
+    // time, not a sequential multi-stop chain -- completing a pair
+    // immediately starts a fresh one (stage goes back to 1) rather than
+    // closing routing mode, until the user explicitly cancels via the FAB.
+    var routingStage by remember { mutableStateOf<Int?>(null) }
+    var routeStart by remember { mutableStateOf<Triple<Double, Double, String>?>(null) }
+    var selectedTravelMode by remember { mutableStateOf("driving") }
+    var showPointPickerDialog by remember { mutableStateOf(false) }
     // "Mark a property" measuring tool, redesigned for someone actually
     // standing at the site (a surveyor, or just a user walking a property
     // line) -- "mark here" from live GPS is the primary way to add a
@@ -210,10 +328,34 @@ fun InteractiveMapView(
     var measureMode by rememberSaveable { mutableStateOf(false) }
     var measurePoints by rememberSaveable(stateSaver = measurePointsSaver) { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
     var isPaused by rememberSaveable { mutableStateOf(false) }
+    // "One mechanism, two scales" -- SURVEY (land/plot) vs ARCHITECTURE
+    // (building/room) just changes which unit preference and save-type get
+    // used; the drawing mechanism itself is identical either way.
+    var measureScale by rememberSaveable { mutableStateOf("SURVEY") }
+    // A manually-drawn road/path cutting through a plot -- same point-chain
+    // mechanism as the survey outline above, kept as a separate parallel
+    // list/layer so it's one more SavedIntelEntity row, not geometry merged
+    // into the boundary itself.
+    var roadDrawMode by rememberSaveable { mutableStateOf(false) }
+    var roadPoints by rememberSaveable(stateSaver = measurePointsSaver) { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
+    // Manual distance/bearing entry -- a second way to place the next
+    // point besides GPS-walk/map-tap, so a shape can be drawn by typed
+    // numbers alone.
+    var showManualEntry by remember { mutableStateOf(false) }
+    var manualDistanceText by remember { mutableStateOf("") }
+    var manualBearingText by remember { mutableStateOf("") }
+    // Corner-to-corner survey navigation -- null when not doing a
+    // multi-corner walk; non-null while LaunchedEffect(isNavigating) below
+    // is chaining through measurePoints leg by leg.
+    var surveyNavPoints by remember { mutableStateOf<List<Pair<Double, Double>>?>(null) }
+    var surveyNavIndex by remember { mutableStateOf(0) }
     var selectedIntelCategories by remember { mutableStateOf(setOf<String>()) }
     var mapVisibleCategories by remember { mutableStateOf<Set<String>?>(null) }
     var mapPendingSave by remember { mutableStateOf<PendingSave?>(null) }
     val savedIntel by mapViewModel.savedIntel.collectAsState()
+    val surveyUnit by mapViewModel.surveyUnit.collectAsStateWithLifecycle()
+    val architectureUnit by mapViewModel.architectureUnit.collectAsStateWithLifecycle()
+    val activeMeasureUnit = if (measureScale == "ARCHITECTURE") architectureUnit else surveyUnit
     
     val isMapLoading = mapViewModel.isMapLoading.value
     val discoveryError = mapViewModel.discoveryError.value
@@ -237,6 +379,21 @@ fun InteractiveMapView(
     }
     val mapFilePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         uris.forEach { viewModel.addPendingAttachment(it) }
+    }
+    // Same fix as ChatScreen.kt's screenRecordLauncher — requests the real
+    // screen-capture grant before starting ScreenRecordService instead of
+    // starting it with no MediaProjection result data at all.
+    val mapScreenRecordLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            viewModel.startScreenRecord()
+            val recordIntent = Intent(mapChatContext, com.example.mistreal_mini.service.recording.ScreenRecordService::class.java).apply {
+                action = "START"
+                putExtra(com.example.mistreal_mini.service.recording.ScreenRecordService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(com.example.mistreal_mini.service.recording.ScreenRecordService.EXTRA_RESULT_DATA, data)
+            }
+            mapChatContext.startForegroundService(recordIntent)
+        }
     }
     fun captureMapCameraImage() {
         val file = File(mapChatContext.cacheDir, "camera_capture_${System.currentTimeMillis()}.jpg")
@@ -290,6 +447,8 @@ fun InteractiveMapView(
         viewModel.loadTrend(mapIntelTitle)
         celestialViewModel.fetchCelestialData()
         mapViewModel.fetchActiveDisasters()
+        mapViewModel.fetchActiveJams()
+        mapViewModel.fetchTravelModes()
     }
 
     // SCAN-tab category chips (restaurant/cafe/atm/etc.) used to fail
@@ -334,17 +493,26 @@ fun InteractiveMapView(
         }
     }
 
-    // measurePoints survives a pause (rememberSaveable) in Kotlin, but the
-    // WebView's own JS state doesn't survive a real process restart -- a
-    // fresh page load means setMeasureMode/measureLayer start empty again.
-    // Replays whatever was already captured back onto the map once it's
-    // ready, so a resumed survey actually looks resumed, not just
-    // internally remembered for the eventual save.
+    // measurePoints/roadPoints survive a pause (rememberSaveable) in Kotlin,
+    // but the WebView's own JS state doesn't survive a real page reload --
+    // either a real process restart, or toggling the fullscreen map view
+    // (which destroys and recreates the whole WebView, see the fullscreen
+    // FAB's onClick above). Replays whatever was already captured back onto
+    // the map once it's ready, so a resumed survey actually looks resumed,
+    // not just internally remembered for the eventual save.
     LaunchedEffect(isMapReady) {
-        if (isMapReady && measureMode && measurePoints.isNotEmpty()) {
-            webViewInstance?.evaluateJavascript("setMeasureMode(true); measureMode = ${!isPaused};", null)
-            measurePoints.forEach { (lat, lon) ->
-                webViewInstance?.evaluateJavascript("addMeasurePoint($lat, $lon)", null)
+        if (isMapReady && measureMode) {
+            if (measurePoints.isNotEmpty()) {
+                webViewInstance?.evaluateJavascript("setMeasureMode(true, '$activeMeasureUnit'); measureMode = ${!isPaused};", null)
+                measurePoints.forEach { (lat, lon) ->
+                    webViewInstance?.evaluateJavascript("addMeasurePoint($lat, $lon)", null)
+                }
+            }
+            if (roadPoints.isNotEmpty()) {
+                webViewInstance?.evaluateJavascript("isDrawingRoad = $roadDrawMode;", null)
+                roadPoints.forEach { (lat, lon) ->
+                    webViewInstance?.evaluateJavascript("addRoadPoint($lat, $lon)", null)
+                }
             }
         }
     }
@@ -401,12 +569,133 @@ fun InteractiveMapView(
         }
     }
 
+    // A real distance a user actually needs to be considered "arrived" is
+    // bigger than a GPS fix's typical error alone — this threshold is
+    // arrival detection, not precision positioning.
+    val arrivalRadiusMeters = 40.0
+
+    // DisasterMarker is point-only (no radius), so "ahead" is a fixed buffer
+    // rather than a real geofence — wide enough that a hazard a few blocks
+    // out still triggers a warning before the user is on top of it.
+    val disasterWarningRadiusMeters = 500.0
+
+    // Jams are road-level and more localized than a disaster -- a tighter
+    // buffer than the disaster warning above.
+    val jamWarningRadiusMeters = 300.0
+
+    LaunchedEffect(isNavigating) {
+        if (isNavigating) {
+            // Declared non-null (not `ComputedRoute?`) so reassigning it
+            // leg-by-leg below doesn't lose the smart-cast inside the
+            // nested forEach/lambda closures further down.
+            var route: ComputedRoute = lastComputedRoute ?: run {
+                isNavigating = false
+                return@LaunchedEffect
+            }
+            mapViewModel.resourceMonitor.ensureMonitoring()
+            val startedAt = navigationStartedAt
+            // Only set for a "Navigate corners" survey walk -- a chain of
+            // legs through measurePoints, reusing this same single-leg loop
+            // per leg rather than restructuring ComputedRoute into a list.
+            val overallStart = route.start
+            var accumulatedDistanceMeters = 0.0
+            val breadcrumbs = mutableListOf<Triple<Double, Double, Long>>()
+            val warnedDisasterIds = mutableSetOf<String>()
+            val warnedJamIds = mutableSetOf<String>()
+            while (isNavigating) {
+                val loc = mapViewModel.locationHelper.getCurrentLocation()
+                if (loc != null) {
+                    breadcrumbs.add(Triple(loc.latitude, loc.longitude, System.currentTimeMillis()))
+                    mapViewModel.disasterMarkers.forEach { disaster ->
+                        if (disaster.id !in warnedDisasterIds) {
+                            val distToDisaster = haversineMeters(loc.latitude, loc.longitude, disaster.latitude, disaster.longitude)
+                            if (distToDisaster < disasterWarningRadiusMeters) {
+                                warnedDisasterIds.add(disaster.id)
+                                snackbarHostState.showSnackbar("⚠️ ${disaster.type} ahead: ${disaster.title}")
+                            }
+                        }
+                    }
+                    mapViewModel.jamMarkers.forEach { jam ->
+                        if (jam.cellKey !in warnedJamIds) {
+                            val distToJam = haversineMeters(loc.latitude, loc.longitude, jam.latitude, jam.longitude)
+                            if (distToJam < jamWarningRadiusMeters) {
+                                warnedJamIds.add(jam.cellKey)
+                                snackbarHostState.showSnackbar("🚦 Traffic reported ahead (~${jam.reportCount} reports)")
+                            }
+                        }
+                    }
+                    val distToDest = haversineMeters(loc.latitude, loc.longitude, route.dest.first, route.dest.second)
+                    if (distToDest < arrivalRadiusMeters) {
+                        val corners = surveyNavPoints
+                        if (corners != null && surveyNavIndex < corners.size - 1) {
+                            accumulatedDistanceMeters += route.distanceMeters
+                            surveyNavIndex++
+                            val legStart = corners[surveyNavIndex - 1]
+                            val legDest = corners[surveyNavIndex]
+                            val legDistance = haversineMeters(legStart.first, legStart.second, legDest.first, legDest.second)
+                            route = ComputedRoute(
+                                Triple(legStart.first, legStart.second, "Corner $surveyNavIndex"),
+                                Triple(legDest.first, legDest.second, "Corner ${surveyNavIndex + 1}"),
+                                legDistance
+                            )
+                            lastComputedRoute = route
+                            webViewInstance?.evaluateJavascript("showRoute(${legStart.first}, ${legStart.second}, ${legDest.first}, ${legDest.second})", null)
+                            snackbarHostState.showSnackbar("Corner $surveyNavIndex reached — heading to corner ${surveyNavIndex + 1}.")
+                        } else {
+                            accumulatedDistanceMeters += route.distanceMeters
+                            mapViewModel.saveNavigationHistory(
+                                overallStart, route.dest, accumulatedDistanceMeters,
+                                startedAt, System.currentTimeMillis(), breadcrumbs, "ARRIVED"
+                            )
+                            isNavigating = false
+                            surveyNavPoints = null
+                            snackbarHostState.showSnackbar("Arrived — trip saved to Navigation History.")
+                            break
+                        }
+                    }
+                }
+                val interval = when (mapViewModel.resourceMonitor.pressureNow()) {
+                    PressureLevel.NONE -> 8_000L
+                    PressureLevel.MILD -> 15_000L
+                    PressureLevel.MODERATE -> 30_000L
+                    PressureLevel.SEVERE -> 60_000L
+                }
+                delay(interval)
+            }
+            // isNavigating was flipped off by the Cancel icon, not by the
+            // arrival branch above (which already saved and broke out).
+            if (breadcrumbs.isNotEmpty() && haversineMeters(breadcrumbs.last().first, breadcrumbs.last().second, route.dest.first, route.dest.second) >= arrivalRadiusMeters) {
+                mapViewModel.saveNavigationHistory(
+                    overallStart, route.dest, accumulatedDistanceMeters + route.distanceMeters,
+                    startedAt, System.currentTimeMillis(), breadcrumbs, "CANCELLED"
+                )
+                surveyNavPoints = null
+            }
+        }
+    }
+
     // Re-applies whenever either the user's explicit choice or map readiness
     // changes, so a toggle pressed before the WebView finished loading still
     // takes effect once it's actually ready, instead of being silently lost.
     LaunchedEffect(isSatelliteOn, isMapReady) {
         if (isMapReady) {
             webViewInstance?.evaluateJavascript("toggleSatellite($isSatelliteOn)", null)
+        }
+    }
+
+    // Pushes the chosen travel mode's OSRM profile (and its icon, for the
+    // path-following animation) into JS so every showRoute(...) call picks
+    // it up -- same re-apply-on-ready reasoning as satellite above.
+    LaunchedEffect(selectedTravelMode, isMapReady) {
+        if (isMapReady) {
+            val mode = mapViewModel.travelModes.find { it.id == selectedTravelMode }
+            val profileJs = mode?.osrmProfile?.let { "'$it'" } ?: "null"
+            val iconEmoji = when (mode?.iconName) {
+                "DirectionsWalk" -> "🚶"
+                "Flight" -> "✈️"
+                else -> "🚗"
+            }
+            webViewInstance?.evaluateJavascript("setRouteProfile($profileJs, '$iconEmoji')", null)
         }
     }
 
@@ -445,10 +734,63 @@ fun InteractiveMapView(
     // never actually broken -- it just had almost no visible room to
     // scroll within. Now a share of the real screen height instead.
     val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-    val hudHeight by animateDpAsState(
-        targetValue = if (isHudExpanded) (screenHeightDp * 0.68f) else 72.dp,
-        animationSpec = tween(400, easing = FastOutSlowInEasing), label = "hud_height"
-    )
+    // Real drag-gesture sheet (3 anchors), not just a tap-driven animateDpAsState
+    // between two fixed values -- same Animatable<Float>-in-px + snap-to-nearest-
+    // anchor-on-release pattern CommentsSidePanel.kt already uses elsewhere in
+    // this app. collapsedPx keeps the map prioritized when nothing's active;
+    // middlePx is the Instagram-style "pushed to middle" default on open;
+    // expandedPx is the full size reachable by dragging further.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val collapsedPx = with(density) { 72.dp.toPx() }
+    val middlePx = with(density) { (screenHeightDp * 0.55f).toPx() }
+    val expandedPx = with(density) { (screenHeightDp * 0.92f).toPx() }
+    // Explicit opt-in only -- not a drag endpoint, since dragging already
+    // reaches expandedPx. Distinct from the existing isFullScreen (which
+    // puts the whole MapCard in a Dialog) -- this is just the HUD sheet
+    // itself covering the map.
+    val fullscreenPx = with(density) { screenHeightDp.toPx() }
+    var isSheetFullscreen by remember { mutableStateOf(false) }
+    val hudHeightPx = remember { Animatable(collapsedPx) }
+    LaunchedEffect(isHudExpanded) {
+        // The title/location header was staying up regardless of the Intel
+        // sheet's own state -- on a small screen that's real vertical space
+        // the expanded sheet needed, and content at the bottom of the sheet
+        // (the EXPLORE/YOU/INTEL/SCAN/TRIPS row) was the one actually
+        // getting squeezed out of view. Auto-hides with the sheet instead
+        // of needing a separate manual toggle; restores when collapsed.
+        isTopBarVisible = !isHudExpanded
+        if (isHudExpanded) {
+            if (hudHeightPx.value < middlePx) hudHeightPx.animateTo(middlePx, tween(400, easing = FastOutSlowInEasing))
+        } else {
+            isSheetFullscreen = false
+            hudHeightPx.animateTo(collapsedPx, tween(400, easing = FastOutSlowInEasing))
+        }
+    }
+    LaunchedEffect(isSheetFullscreen) {
+        if (isSheetFullscreen) {
+            hudHeightPx.animateTo(fullscreenPx, tween(300, easing = FastOutSlowInEasing))
+        } else if (isHudExpanded && hudHeightPx.value > expandedPx) {
+            hudHeightPx.animateTo(expandedPx, tween(300, easing = FastOutSlowInEasing))
+        }
+    }
+    val hudHeight = with(density) { hudHeightPx.value.toDp() }
+
+    // Auto-collapse the sheet back down only while actively marking a shape
+    // or navigating, so the map becomes visible again for geographic
+    // context once the user stops interacting with the panel itself --
+    // doesn't touch measurePoints/roadPoints, just the panel's height.
+    var lastSheetInteractionAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(measureMode, isNavigating) {
+        if (measureMode || isNavigating) {
+            lastSheetInteractionAt = System.currentTimeMillis()
+            while (measureMode || isNavigating) {
+                delay(2000)
+                if (hudHeightPx.value > collapsedPx && System.currentTimeMillis() - lastSheetInteractionAt > 8000) {
+                    isHudExpanded = false
+                }
+            }
+        }
+    }
 
     // Factored into a local composable so the exact same tree can be placed
     // either inline (the usual ~98%/95% floating card) or inside a
@@ -466,7 +808,17 @@ fun InteractiveMapView(
         // top controls sit under the status bar/notch and -- the one users
         // actually noticed -- the bottom HUD's AI chat button sits partly
         // under the system navigation bar, only in fullscreen mode.
-        modifier = if (isFullScreen) Modifier.fillMaxSize().systemBarsPadding() else Modifier.fillMaxWidth(0.98f).fillMaxHeight(0.95f),
+        // isSheetFullscreen also needs the real full size here, not just a
+        // bigger hudHeightPx target -- fullscreenPx (screenHeightDp.toPx())
+        // was animating toward a height this Card's own 0.95f cap could
+        // never satisfy, so the "fullscreen" sheet was silently clipped
+        // short of its target, squeezing the Intel tab's scrollable area.
+        // Still embedded in Dashboard's Scaffold here (unlike the Dialog
+        // branch), which already handles system-bar insets, so no extra
+        // systemBarsPadding needed.
+        modifier = if (isFullScreen) Modifier.fillMaxSize().systemBarsPadding()
+            else if (isSheetFullscreen) Modifier.fillMaxSize()
+            else Modifier.fillMaxWidth(0.98f).fillMaxHeight(0.95f),
         shape = if (isFullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 24.dp)
     ) {
@@ -489,6 +841,7 @@ fun InteractiveMapView(
                 var lastPushedDiscoveryJson by remember { mutableStateOf<String?>(null) }
                 var lastPushedBusinessJson by remember { mutableStateOf<String?>(null) }
                 var lastPushedDisasterJson by remember { mutableStateOf<String?>(null) }
+                var lastPushedJamJson by remember { mutableStateOf<String?>(null) }
                 var lastPushedShapesJson by remember { mutableStateOf<String?>(null) }
                 var lastPushedBlueprintJson by remember { mutableStateOf<String?>(null) }
 
@@ -558,6 +911,12 @@ fun InteractiveMapView(
                                     }
                                 }
                                 @android.webkit.JavascriptInterface
+                                fun onRoadPointAdded(lat: Double, lon: Double) {
+                                    coroutineScope.launch {
+                                        roadPoints = roadPoints + (lat to lon)
+                                    }
+                                }
+                                @android.webkit.JavascriptInterface
                                 fun onMapLongClick(lat: Double, lon: Double) {
                                     coroutineScope.launch {
                                         // Was routed into the unrelated 4-point
@@ -601,6 +960,10 @@ fun InteractiveMapView(
                                         val mins = (durationSeconds / 60).toInt()
                                         val km = distanceMeters / 1000.0
                                         routeInfo = "%.1f km · %d min".format(km, mins)
+                                        // Fills in the real OSRM distance on whichever
+                                        // endpoint pair was just set right before the
+                                        // showRoute(...) call that triggered this.
+                                        lastComputedRoute = lastComputedRoute?.copy(distanceMeters = distanceMeters)
                                     }
                                 }
                                 @android.webkit.JavascriptInterface
@@ -609,6 +972,10 @@ fun InteractiveMapView(
                                         isComputingRoute = true
                                         val currentLoc = mapViewModel.locationHelper.getCurrentLocation()
                                         if (currentLoc != null) {
+                                            lastComputedRoute = ComputedRoute(
+                                                Triple(currentLoc.latitude, currentLoc.longitude, "My Location"),
+                                                Triple(destLat, destLon, "Destination")
+                                            )
                                             webViewInstance?.evaluateJavascript(
                                                 "showRoute(${currentLoc.latitude}, ${currentLoc.longitude}, $destLat, $destLon)",
                                                 null
@@ -616,6 +983,10 @@ fun InteractiveMapView(
                                         } else {
                                             val focus = mapViewModel.mapFocusCoords.value
                                             if (focus != null) {
+                                                lastComputedRoute = ComputedRoute(
+                                                    Triple(focus.first, focus.second, "Map Center"),
+                                                    Triple(destLat, destLon, "Destination")
+                                                )
                                                 webViewInstance?.evaluateJavascript(
                                                     "showRoute(${focus.first}, ${focus.second}, $destLat, $destLon)",
                                                     null
@@ -630,20 +1001,23 @@ fun InteractiveMapView(
                                 @android.webkit.JavascriptInterface
                                 fun onMarkerPicked(lat: Double, lon: Double, label: String) {
                                     coroutineScope.launch {
-                                        val start = routeStartPoint
+                                        val start = routeStart
                                         if (start == null) {
-                                            routeStartPoint = Triple(lat, lon, label)
-                                            snackbarHostState.showSnackbar("Start: $label — now tap another marker for the destination.")
+                                            routeStart = Triple(lat, lon, label)
+                                            routingStage = 2
+                                            snackbarHostState.showSnackbar("Start: $label — now tap another marker, or use the list/search button, for the destination.")
                                         } else {
                                             isComputingRoute = true
+                                            lastComputedRoute = ComputedRoute(start, Triple(lat, lon, label))
                                             webViewInstance?.evaluateJavascript(
                                                 "showRoute(${start.first}, ${start.second}, $lat, $lon)",
                                                 null
                                             )
-                                            // Any two at a time, not a chain -- reset so the
-                                            // next pair starts fresh instead of trying to
-                                            // continue from this destination.
-                                            routeStartPoint = null
+                                            // Any two at a time, not a chain -- reset to
+                                            // "picking start" for a fresh pair rather than
+                                            // closing routing mode entirely.
+                                            routeStart = null
+                                            routingStage = 1
                                         }
                                     }
                                 }
@@ -729,6 +1103,12 @@ fun InteractiveMapView(
                                     webView.evaluateJavascript("renderDisasters('$disasterJson')", null)
                                 }
 
+                                val jamJson = if (isJamsVisible) com.google.gson.Gson().toJson(mapViewModel.jamMarkers).replace("'", "\\'") else "[]"
+                                if (jamJson != lastPushedJamJson) {
+                                    lastPushedJamJson = jamJson
+                                    webView.evaluateJavascript("renderJams('$jamJson')", null)
+                                }
+
                                 // Saved property outlines -- an always-on
                                 // layer like businessLayer/disasterLayer, not
                                 // tied to whichever Intel entry is focused.
@@ -736,7 +1116,7 @@ fun InteractiveMapView(
                                     try {
                                         val type = object : com.google.gson.reflect.TypeToken<List<Map<String, Double>>>() {}.type
                                         val points: List<Map<String, Double>> = com.google.gson.Gson().fromJson(entity.polylineJson, type)
-                                        mapOf("label" to entity.label, "points" to points.map { listOf(it["lat"], it["lon"]) })
+                                        mapOf("label" to entity.label, "points" to points.map { listOf(it["lat"], it["lon"]) }, "unit" to (entity.unit ?: "ft"))
                                     } catch (e: Exception) { null }
                                 }
                                 val shapesJson = com.google.gson.Gson().toJson(shapes).replace("'", "\\'")
@@ -775,8 +1155,16 @@ fun InteractiveMapView(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) }
                                 Column(modifier = Modifier.weight(1f, fill = false)) {
+                                    // mapViewModel.mapLocation already tracks exactly what
+                                    // this header should show -- updated on every search
+                                    // (searchCity) and pin tap (addPin/focusOnPin*) -- but
+                                    // this header was reading the `location` param instead,
+                                    // which is a one-time dashboard-weather string ("BADAGRY")
+                                    // that never changes once passed in. Falls back to it only
+                                    // before any map-specific location has been set.
+                                    val headerLocation = mapViewModel.mapLocation.value ?: location
                                     Text(
-                                        location.uppercase(),
+                                        headerLocation.uppercase(),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Black,
                                         maxLines = 1,
@@ -793,47 +1181,71 @@ fun InteractiveMapView(
                                 IconButton(onClick = { isTopBarVisible = false }) {
                                     Icon(Icons.Default.ExpandLess, "Hide Top Controls", tint = Color.Gray)
                                 }
-                                IconButton(onClick = {
-                                    val newState = !isLocationEnabled
-                                    mapViewModel.toggleLocation(newState)
-                                    if (!newState) {
-                                        webViewInstance?.evaluateJavascript("if(typeof clearGpsLocation === 'function') clearGpsLocation(); else if(typeof gpsMarker !== 'undefined' && gpsMarker) map.removeLayer(gpsMarker);", null)
-                                    }
-                                }) {
-                                    Icon(Icons.Default.MyLocation, null, tint = if(isLocationEnabled) Color(0xFF4CAF50) else Color.Gray)
-                                }
-                                IconButton(onClick = {
-                                    isSatelliteOn = !isSatelliteOn
-                                    webViewInstance?.evaluateJavascript("toggleSatellite($isSatelliteOn)", null)
-                                }) {
-                                    Icon(Icons.Default.Satellite, "Toggle satellite view", tint = if (isSatelliteOn) Color(0xFF4CAF50) else Color.Gray)
-                                }
-                                IconButton(onClick = { isDisastersVisible = !isDisastersVisible }) {
-                                    Icon(Icons.Default.Warning, "Toggle disaster markers", tint = if (isDisastersVisible) Color(0xFFF57C00) else Color.Gray)
-                                }
-                                IconButton(onClick = {
-                                    viewModel.setProvider(ChatViewModel.ARCH_IMAGE_PROVIDER_ID)
-                                    onOpenAiRender()
-                                }) {
-                                    Icon(Icons.Default.Architecture, "AI Render", tint = MaterialTheme.colorScheme.secondary)
-                                }
-                                IconButton(onClick = {
-                                    (mapChatContext as? Activity)?.let { activity ->
-                                        coroutineScope.launch {
-                                            val uri = ScreenshotHelper.captureAndSave(activity)
-                                            if (uri != null && ScreenshotHelper.saveToGallery(activity, uri) != null) {
-                                                snackbarHostState.showSnackbar("Saved to Photos > Mistreal")
-                                            } else {
-                                                snackbarHostState.showSnackbar("Failed to save to gallery")
+                                val secondaryColor = MaterialTheme.colorScheme.secondary
+                                val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+                                val toolbarIcons = remember(isLocationEnabled, isSatelliteOn, isDisastersVisible, isJamsVisible, isHudExpanded, secondaryColor, onSurfaceColor) {
+                                    buildList {
+                                        add(MapToolbarIcon(Icons.Default.MyLocation, "Toggle live location", if (isLocationEnabled) Color(0xFF4CAF50) else Color.Gray) {
+                                            val newState = !isLocationEnabled
+                                            mapViewModel.toggleLocation(newState)
+                                            if (!newState) {
+                                                webViewInstance?.evaluateJavascript("if(typeof clearGpsLocation === 'function') clearGpsLocation(); else if(typeof gpsMarker !== 'undefined' && gpsMarker) map.removeLayer(gpsMarker);", null)
                                             }
+                                        })
+                                        add(MapToolbarIcon(Icons.Default.Satellite, "Toggle satellite view", if (isSatelliteOn) Color(0xFF4CAF50) else Color.Gray) {
+                                            isSatelliteOn = !isSatelliteOn
+                                            webViewInstance?.evaluateJavascript("toggleSatellite($isSatelliteOn)", null)
+                                        })
+                                        add(MapToolbarIcon(Icons.Default.Warning, "Toggle disaster markers", if (isDisastersVisible) Color(0xFFF57C00) else Color.Gray) {
+                                            // Was relying on an unrelated recomposition to eventually
+                                            // notice the state flip inside the AndroidView update
+                                            // lambda's coroutineScope.launch{} — that block doesn't
+                                            // register as a snapshot read, so toggling off didn't
+                                            // reliably push anything and markers stayed stuck visible.
+                                            // Push directly here instead, same pattern as satellite above.
+                                            isDisastersVisible = !isDisastersVisible
+                                            val disasterJson = if (isDisastersVisible) com.google.gson.Gson().toJson(mapViewModel.disasterMarkers).replace("'", "\\'") else "[]"
+                                            // Not updating lastPushedDisasterJson here -- that var
+                                            // is scoped to the AndroidView update lambda below and
+                                            // isn't visible from this composable. Leaving it stale
+                                            // just means that lambda's own diff redundantly re-pushes
+                                            // the same (already-correct) state next time it runs --
+                                            // harmless, since renderDisasters always clears first.
+                                            webViewInstance?.evaluateJavascript("renderDisasters('$disasterJson')", null)
+                                        })
+                                        add(MapToolbarIcon(Icons.Default.Traffic, "Toggle traffic reports", if (isJamsVisible) Color(0xFFFBC02D) else Color.Gray) {
+                                            isJamsVisible = !isJamsVisible
+                                            val jamJson = if (isJamsVisible) com.google.gson.Gson().toJson(mapViewModel.jamMarkers).replace("'", "\\'") else "[]"
+                                            webViewInstance?.evaluateJavascript("renderJams('$jamJson')", null)
+                                        })
+                                        add(MapToolbarIcon(Icons.Default.Architecture, "AI Render", secondaryColor) {
+                                            viewModel.setProvider(ChatViewModel.ARCH_IMAGE_PROVIDER_ID)
+                                            onOpenAiRender()
+                                        })
+                                        add(MapToolbarIcon(Icons.Default.Download, "Save map to gallery", Color.Gray) {
+                                            (mapChatContext as? Activity)?.let { activity ->
+                                                coroutineScope.launch {
+                                                    val uri = ScreenshotHelper.captureAndSave(activity)
+                                                    if (uri != null && ScreenshotHelper.saveToGallery(activity, uri) != null) {
+                                                        snackbarHostState.showSnackbar("Saved to Photos > Mistreal")
+                                                    } else {
+                                                        snackbarHostState.showSnackbar("Failed to save to gallery")
+                                                    }
+                                                }
+                                            }
+                                        })
+                                        if (isHudExpanded) {
+                                            add(MapToolbarIcon(Icons.Default.Close, "Collapse HUD", onSurfaceColor) {
+                                                isHudExpanded = false
+                                            })
                                         }
                                     }
-                                }) {
-                                    Icon(Icons.Default.Download, "Save map to gallery", tint = Color.Gray)
                                 }
-                                if (isHudExpanded) {
-                                    IconButton(onClick = { isHudExpanded = false }) {
-                                        Icon(Icons.Default.Close, "Collapse HUD")
+                                LazyRow(modifier = Modifier.weight(1f, fill = false)) {
+                                    items(toolbarIcons) { tool ->
+                                        IconButton(onClick = tool.onClick) {
+                                            Icon(tool.icon, tool.label, tint = tool.tint)
+                                        }
                                     }
                                 }
                             }
@@ -882,7 +1294,24 @@ fun InteractiveMapView(
                     // escapes the Dashboard's own TopAppBar/TabRow too, via the
                     // isFullScreen Dialog this composable now supports.
                     FloatingActionButton(
-                        onClick = { isFullScreen = !isFullScreen },
+                        onClick = {
+                            isFullScreen = !isFullScreen
+                            // Entering full screen now brings the Intel
+                            // sheet up with it in one action instead of
+                            // needing a separate tap to expand it too.
+                            if (isFullScreen) isHudExpanded = true
+                            // This toggle destroys and recreates the whole
+                            // map view (MapCard is called from two different
+                            // places depending on isFullScreen), which means
+                            // a brand new WebView. isMapReady was already
+                            // true from the old one and wouldn't otherwise
+                            // change value, so the isMapReady-keyed replay
+                            // effect below wouldn't re-fire on the new page
+                            // -- forcing it back to false here makes sure it
+                            // does, once the new WebView's onPageFinished
+                            // flips it true again.
+                            isMapReady = false
+                        },
                         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                         modifier = Modifier.align(Alignment.TopEnd).padding(top = 64.dp).size(48.dp)
                     ) {
@@ -938,6 +1367,11 @@ fun InteractiveMapView(
                                 // didn't exist in it yet and this silently
                                 // no-op'd (tap the FAB, nothing happens).
                                 if (isMapReady) webViewInstance?.evaluateJavascript("reportMapCenter()", null)
+                                // The circle's radius/nudge/save controls render
+                                // inside the HUD sheet below -- without this,
+                                // they'd be squeezed into the tiny collapsed
+                                // strip and look broken.
+                                isHudExpanded = true
                             }
                             // Was clearTacticalCircle() here -- toggling the FAB
                             // off was the ONLY way to "exit," and doing so always
@@ -953,29 +1387,47 @@ fun InteractiveMapView(
                         modifier = Modifier.align(Alignment.TopStart).size(48.dp)
                     ) { Icon(if(isDrawMode) Icons.Default.Close else Icons.Default.Edit, null) }
 
-                    // Pick-any-two-markers routing: toggle, then the existing
-                    // "Get Directions" button on any marker popup picks a
-                    // start/end instead of always routing from live GPS --
-                    // see handleMarkerAction in getMapHtml()'s JS.
+                    // Starts/cancels routing. While active, the existing "Get
+                    // Directions" button on any marker popup resolves the
+                    // current endpoint -- see handleMarkerAction in
+                    // getMapHtml()'s JS -- and the list/search FAB below
+                    // resolves the SAME endpoint through a different source,
+                    // instead of being a disconnected second routing mode.
                     FloatingActionButton(
                         onClick = {
-                            routeSelectMode = !routeSelectMode
-                            routeStartPoint = null
-                            webViewInstance?.evaluateJavascript("setRouteSelectMode($routeSelectMode)", null)
-                            coroutineScope.launch {
-                                if (routeSelectMode) snackbarHostState.showSnackbar("Tap a marker's 'Get Directions' to set the start point, then another for the destination.")
+                            if (routingStage == null) {
+                                routingStage = 1
+                                routeStart = null
+                                webViewInstance?.evaluateJavascript("setRouteSelectMode(true)", null)
+                                // Was just arming an invisible mode and waiting
+                                // for a marker-popup tap elsewhere -- confusing
+                                // on its own. Now opens the same picker button 3
+                                // opens directly, so this button alone is a
+                                // complete route-starting action.
+                                showPointPickerDialog = true
+                            } else {
+                                routingStage = null
+                                routeStart = null
+                                webViewInstance?.evaluateJavascript("setRouteSelectMode(false)", null)
                             }
                         },
-                        containerColor = if (routeSelectMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+                        containerColor = if (routingStage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.align(Alignment.TopStart).padding(top = 112.dp).size(48.dp)
-                    ) { Icon(if (routeSelectMode) Icons.Default.Close else Icons.Default.AltRoute, "Pick two markers to route between") }
+                    ) { Icon(if (routingStage != null) Icons.Default.Close else Icons.Default.AltRoute, "Plan a route") }
 
-                    // Only works if both points are already visible/pinned on
-                    // the map. This is the other way in: pick from saved
+                    // The other way to resolve an endpoint -- pick from saved
                     // pins, type a search, or use current location -- for
-                    // when one or both endpoints aren't on screen at all.
+                    // when it isn't already visible/pinned on the map.
+                    // Starts routing mode itself if it wasn't already active.
                     FloatingActionButton(
-                        onClick = { pointPickerStage = 1; pointPickerStart = null },
+                        onClick = {
+                            if (routingStage == null) {
+                                routingStage = 1
+                                routeStart = null
+                                webViewInstance?.evaluateJavascript("setRouteSelectMode(true)", null)
+                            }
+                            showPointPickerDialog = true
+                        },
                         containerColor = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.align(Alignment.TopStart).padding(top = 168.dp).size(48.dp)
                     ) { Icon(Icons.Default.List, "Pick points by list or search") }
@@ -990,7 +1442,12 @@ fun InteractiveMapView(
                             measureMode = !measureMode
                             measurePoints = emptyList()
                             isPaused = false
-                            webViewInstance?.evaluateJavascript("setMeasureMode($measureMode)", null)
+                            webViewInstance?.evaluateJavascript("setMeasureMode($measureMode, '$activeMeasureUnit')", null)
+                            // The Survey/Architecture control panel renders
+                            // inside the HUD sheet below -- without this, it'd
+                            // be squeezed into the tiny collapsed strip and
+                            // look broken.
+                            if (measureMode) isHudExpanded = true
                             coroutineScope.launch {
                                 if (measureMode) snackbarHostState.showSnackbar("Walk to each corner and tap \"Mark this spot,\" or tap the map directly if you can't stand there.")
                             }
@@ -1007,9 +1464,14 @@ fun InteractiveMapView(
                                     val focus = mapViewModel.mapFocusCoords.value
                                     val startLat = loc?.latitude ?: focus?.first ?: searchMarker.latitude
                                     val startLon = loc?.longitude ?: focus?.second ?: searchMarker.longitude
+                                    val startLabel = if (loc != null) "My Location" else if (focus != null) "Map Center" else "Start"
 
                                     isComputingRoute = true
                                     routeInfo = null
+                                    lastComputedRoute = ComputedRoute(
+                                        Triple(startLat, startLon, startLabel),
+                                        Triple(searchMarker.latitude, searchMarker.longitude, searchMarker.label)
+                                    )
                                     webViewInstance?.evaluateJavascript(
                                         "showRoute($startLat, $startLon, ${searchMarker.latitude}, ${searchMarker.longitude})",
                                         null
@@ -1044,7 +1506,15 @@ fun InteractiveMapView(
                         )
                     }
 
-                    routeInfo?.let { info ->
+                    if (isNavigating) {
+                        var elapsedLabel by remember { mutableStateOf("0:00") }
+                        LaunchedEffect(isNavigating) {
+                            while (isNavigating) {
+                                val secs = (System.currentTimeMillis() - navigationStartedAt) / 1000
+                                elapsedLabel = "%d:%02d".format(secs / 60, secs % 60)
+                                delay(1000)
+                            }
+                        }
                         Row(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
@@ -1052,17 +1522,60 @@ fun InteractiveMapView(
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.DirectionsWalk, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Navigation, null, tint = Color(0xFF4CAF50), modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(info, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Navigating · $elapsedLabel", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.width(8.dp))
                             Icon(
-                                Icons.Default.Close, "Clear route", tint = Color.White,
+                                Icons.Default.Traffic, "Report traffic jam", tint = Color(0xFFFBC02D),
                                 modifier = Modifier.size(16.dp).clickable {
-                                    routeInfo = null
-                                    webViewInstance?.evaluateJavascript("clearRoute()", null)
+                                    coroutineScope.launch {
+                                        val loc = mapViewModel.locationHelper.getCurrentLocation()
+                                        if (loc != null) {
+                                            mapViewModel.reportJam(loc.latitude, loc.longitude)
+                                            snackbarHostState.showSnackbar("Thanks — reported.")
+                                        }
+                                    }
                                 }
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                Icons.Default.Close, "Cancel navigation", tint = Color.White,
+                                modifier = Modifier.size(16.dp).clickable { isNavigating = false }
+                            )
+                        }
+                    } else {
+                        routeInfo?.let { info ->
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(20.dp))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.DirectionsWalk, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(info, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                if (lastComputedRoute != null) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Icon(
+                                        Icons.Default.Navigation, "Start navigation", tint = Color(0xFF4CAF50),
+                                        modifier = Modifier.size(16.dp).clickable {
+                                            navigationStartedAt = System.currentTimeMillis()
+                                            isNavigating = true
+                                        }
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    Icons.Default.Close, "Clear route", tint = Color.White,
+                                    modifier = Modifier.size(16.dp).clickable {
+                                        routeInfo = null
+                                        lastComputedRoute = null
+                                        webViewInstance?.evaluateJavascript("clearRoute()", null)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -1087,7 +1600,33 @@ fun InteractiveMapView(
                         // sheet at all — the standard Material drag-handle
                         // signals "this panel is interactive" even though
                         // the actual interaction here is tap, not drag.
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                        // Drag detector scoped to just this handle region --
+                        // not the whole sheet -- so it never fights the tab
+                        // content's own LazyColumn scrolling underneath (same
+                        // containment approach CommentsSidePanel.kt already
+                        // uses elsewhere in this app; there's no
+                        // NestedScrollConnection anywhere in this codebase).
+                        Box(
+                            modifier = Modifier.fillMaxWidth()
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures(
+                                        onDragEnd = {
+                                            val anchors = listOf(collapsedPx, middlePx, expandedPx)
+                                            val nearest = anchors.minByOrNull { kotlin.math.abs(it - hudHeightPx.value) } ?: collapsedPx
+                                            coroutineScope.launch { hudHeightPx.animateTo(nearest, tween(200)) }
+                                            isHudExpanded = nearest != collapsedPx
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            lastSheetInteractionAt = System.currentTimeMillis()
+                                            isSheetFullscreen = false
+                                            val next = (hudHeightPx.value - dragAmount).coerceIn(collapsedPx, expandedPx)
+                                            coroutineScope.launch { hudHeightPx.snapTo(next) }
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.TopCenter
+                        ) {
                             BottomSheetDefaults.DragHandle()
                         }
                         // Was gated on isDrawMode (showing TargetingControls --
@@ -1123,9 +1662,50 @@ fun InteractiveMapView(
 
                         if (measureMode) {
                             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                                // "One mechanism, two scales" -- this only
+                                // changes which unit preference and save-type
+                                // get used, not the drawing mechanism itself.
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 4.dp)) {
+                                    listOf("SURVEY" to "Land/plot", "ARCHITECTURE" to "Room/building").forEach { (scale, _) ->
+                                        val sel = measureScale == scale
+                                        FilterChip(
+                                            selected = sel,
+                                            onClick = {
+                                                measureScale = scale
+                                                webViewInstance?.evaluateJavascript("measureUnit = '$activeMeasureUnit';", null)
+                                            },
+                                            label = { Text(scale, fontSize = 10.sp) }
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    // Road/path drawing layers on top of the
+                                    // same session -- its own point list and
+                                    // saved row, not geometry merged into the
+                                    // boundary/floor outline.
+                                    FilterChip(
+                                        selected = roadDrawMode,
+                                        onClick = {
+                                            roadDrawMode = !roadDrawMode
+                                            webViewInstance?.evaluateJavascript("isDrawingRoad = $roadDrawMode;", null)
+                                        },
+                                        label = { Text("ROAD/PATH", fontSize = 10.sp) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.AltRoute, null, modifier = Modifier.size(14.dp)) }
+                                    )
+                                }
+                                // Orientation matters for land survey (which way
+                                // does the boundary run) more than room-to-room
+                                // distance, which the unit display already
+                                // covers -- Architecture mode skips this.
+                                if (measureScale == "SURVEY" && dashboardViewModel.compassSupported.value) {
+                                    Text(
+                                        "Heading: ${dashboardViewModel.orientation.value} · ${dashboardViewModel.bearing.value.toInt()}°",
+                                        fontSize = 10.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 4.dp)
+                                    )
+                                }
+                                val activePoints = if (roadDrawMode) roadPoints else measurePoints
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "${measurePoints.size} point(s)" + if (isPaused) " · PAUSED" else "",
+                                        "${activePoints.size} point(s)" + if (roadDrawMode) " · ROAD" else "" + if (isPaused) " · PAUSED" else "",
                                         fontWeight = FontWeight.Black, fontSize = 12.sp, modifier = Modifier.weight(1f)
                                     )
                                     // Was Kotlin's measurePoints never actually
@@ -1134,8 +1714,14 @@ fun InteractiveMapView(
                                     // whatever points existed before "Clear."
                                     IconButton(
                                         onClick = {
-                                            measurePoints = emptyList()
-                                            webViewInstance?.evaluateJavascript("setMeasureMode(true)", null)
+                                            lastSheetInteractionAt = System.currentTimeMillis()
+                                            if (roadDrawMode) {
+                                                roadPoints = emptyList()
+                                                webViewInstance?.evaluateJavascript("roadPoints = []; roadLayer.clearLayers();", null)
+                                            } else {
+                                                measurePoints = emptyList()
+                                                webViewInstance?.evaluateJavascript("setMeasureMode(true, '$activeMeasureUnit')", null)
+                                            }
                                         },
                                         modifier = Modifier.size(28.dp)
                                     ) { Icon(Icons.Default.Refresh, "Clear points", modifier = Modifier.size(18.dp)) }
@@ -1147,32 +1733,72 @@ fun InteractiveMapView(
                                     // point while just panning/zooming to look around.
                                     IconButton(
                                         onClick = {
+                                            lastSheetInteractionAt = System.currentTimeMillis()
                                             isPaused = !isPaused
                                             webViewInstance?.evaluateJavascript("measureMode = ${!isPaused};", null)
                                         },
                                         modifier = Modifier.size(28.dp)
                                     ) { Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause, if (isPaused) "Resume" else "Pause", modifier = Modifier.size(18.dp)) }
                                     IconButton(
-                                        enabled = measurePoints.size >= 2,
+                                        enabled = activePoints.size >= 2,
                                         onClick = {
-                                            val first = measurePoints.first()
-                                            mapPendingSave = PendingSave(
-                                                "LINE", "Property Outline", first.first, first.second,
-                                                polylinePoints = measurePoints, unit = "ft"
-                                            )
+                                            lastSheetInteractionAt = System.currentTimeMillis()
+                                            val first = activePoints.first()
+                                            if (roadDrawMode) {
+                                                mapPendingSave = PendingSave(
+                                                    "ROAD_LINE", "Road/Path", first.first, first.second,
+                                                    polylinePoints = roadPoints, unit = activeMeasureUnit
+                                                )
+                                            } else {
+                                                val surveyType = if (measureScale == "ARCHITECTURE") "ARCH_LINE" else "SURVEY_LINE"
+                                                val surveyLabel = if (measureScale == "ARCHITECTURE") "Room/Floor Outline" else "Property Boundary"
+                                                mapPendingSave = PendingSave(
+                                                    surveyType, surveyLabel, first.first, first.second,
+                                                    polylinePoints = measurePoints, unit = activeMeasureUnit
+                                                )
+                                            }
                                             showSaveDialog = true
                                         },
                                         modifier = Modifier.size(28.dp)
                                     ) { Icon(Icons.Default.BookmarkBorder, "Confirm shape", modifier = Modifier.size(18.dp)) }
                                     IconButton(
                                         onClick = {
+                                            lastSheetInteractionAt = System.currentTimeMillis()
                                             measureMode = false
                                             isPaused = false
+                                            roadDrawMode = false
                                             measurePoints = emptyList()
+                                            roadPoints = emptyList()
+                                            surveyNavPoints = null
                                             webViewInstance?.evaluateJavascript("setMeasureMode(false)", null)
                                         },
                                         modifier = Modifier.size(28.dp)
                                     ) { Icon(Icons.Default.Close, "Exit measuring", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) }
+                                }
+                                // Tap any marked corner to jump the camera there
+                                // -- a quick way to revisit a corner on a large
+                                // survey without re-walking the whole thing.
+                                if (activePoints.isNotEmpty()) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 4.dp)) {
+                                        itemsIndexed(activePoints) { index, point ->
+                                            AssistChip(
+                                                onClick = {
+                                                    lastSheetInteractionAt = System.currentTimeMillis()
+                                                    webViewInstance?.evaluateJavascript("map.panTo([${point.first}, ${point.second}]);", null)
+                                                },
+                                                label = { Text("${index + 1}", fontSize = 10.sp) },
+                                                modifier = Modifier.height(28.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (!roadDrawMode && measurePoints.size >= 3) {
+                                    val (perimeterMeters, areaMeters) = polygonPerimeterAndAreaMeters(measurePoints)
+                                    Text(
+                                        "Perimeter: ${formatMeasure(perimeterMeters, activeMeasureUnit)} · Area: ${formatArea(areaMeters, activeMeasureUnit)}",
+                                        fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(bottom = 4.dp)
+                                    )
                                 }
                                 // Primary way to add a point now -- for someone
                                 // actually standing at the corner being surveyed,
@@ -1183,14 +1809,23 @@ fun InteractiveMapView(
                                 Button(
                                     enabled = !isPaused,
                                     onClick = {
+                                        lastSheetInteractionAt = System.currentTimeMillis()
                                         coroutineScope.launch {
                                             val loc = mapViewModel.locationHelper.getCurrentLocation()
                                             if (loc != null) {
-                                                measurePoints = measurePoints + (loc.latitude to loc.longitude)
-                                                webViewInstance?.evaluateJavascript(
-                                                    "addMeasurePoint(${loc.latitude}, ${loc.longitude}); map.panTo([${loc.latitude}, ${loc.longitude}]);",
-                                                    null
-                                                )
+                                                if (roadDrawMode) {
+                                                    roadPoints = roadPoints + (loc.latitude to loc.longitude)
+                                                    webViewInstance?.evaluateJavascript(
+                                                        "addRoadPoint(${loc.latitude}, ${loc.longitude}); map.panTo([${loc.latitude}, ${loc.longitude}]);",
+                                                        null
+                                                    )
+                                                } else {
+                                                    measurePoints = measurePoints + (loc.latitude to loc.longitude)
+                                                    webViewInstance?.evaluateJavascript(
+                                                        "addMeasurePoint(${loc.latitude}, ${loc.longitude}); map.panTo([${loc.latitude}, ${loc.longitude}]);",
+                                                        null
+                                                    )
+                                                }
                                             } else {
                                                 snackbarHostState.showSnackbar("Couldn't get your location — check location permission and try again.")
                                             }
@@ -1201,6 +1836,78 @@ fun InteractiveMapView(
                                     Icon(Icons.Default.MyLocation, null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("MARK THIS SPOT (MY LOCATION)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                // Second way to place the next point -- typed
+                                // distance+bearing projected from the last
+                                // marked point, for drawing a shape entirely by
+                                // hand (no walking, no map-tapping needed).
+                                TextButton(
+                                    onClick = { showManualEntry = !showManualEntry },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text(if (showManualEntry) "Hide manual entry" else "Enter distance/bearing manually", fontSize = 10.sp) }
+                                if (showManualEntry) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        OutlinedTextField(
+                                            value = manualDistanceText, onValueChange = { manualDistanceText = it },
+                                            label = { Text("Dist ($activeMeasureUnit)", fontSize = 9.sp) },
+                                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                                            modifier = Modifier.weight(1f), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp)
+                                        )
+                                        OutlinedTextField(
+                                            value = manualBearingText, onValueChange = { manualBearingText = it },
+                                            label = { Text("Bearing °", fontSize = 9.sp) },
+                                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                                            modifier = Modifier.weight(1f), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp)
+                                        )
+                                        IconButton(onClick = {
+                                            lastSheetInteractionAt = System.currentTimeMillis()
+                                            val distanceValue = manualDistanceText.toDoubleOrNull()
+                                            val bearingValue = manualBearingText.toDoubleOrNull()
+                                            if (distanceValue != null && bearingValue != null) {
+                                                coroutineScope.launch {
+                                                    val anchor = activePoints.lastOrNull()
+                                                        ?: mapViewModel.mapFocusCoords.value
+                                                        ?: mapViewModel.locationHelper.getCurrentLocation()?.let { it.latitude to it.longitude }
+                                                    if (anchor != null) {
+                                                        val distanceMeters = unitValueToMeters(distanceValue, activeMeasureUnit)
+                                                        val (nextLat, nextLon) = destinationPoint(anchor.first, anchor.second, distanceMeters, bearingValue)
+                                                        if (roadDrawMode) {
+                                                            roadPoints = roadPoints + (nextLat to nextLon)
+                                                            webViewInstance?.evaluateJavascript("addRoadPoint($nextLat, $nextLon); map.panTo([$nextLat, $nextLon]);", null)
+                                                        } else {
+                                                            measurePoints = measurePoints + (nextLat to nextLon)
+                                                            webViewInstance?.evaluateJavascript("addMeasurePoint($nextLat, $nextLon); map.panTo([$nextLat, $nextLon]);", null)
+                                                        }
+                                                        manualDistanceText = ""
+                                                        manualBearingText = ""
+                                                    } else {
+                                                        snackbarHostState.showSnackbar("No starting point yet — mark one first, or enable location.")
+                                                    }
+                                                }
+                                            }
+                                        }) { Icon(Icons.Default.Add, "Add point") }
+                                    }
+                                }
+                                // Reuses the single-leg navigation-tracking loop
+                                // below, chaining it leg-by-leg through every
+                                // marked corner instead of restructuring
+                                // ComputedRoute into a list.
+                                if (!roadDrawMode && measurePoints.size >= 2) {
+                                    TextButton(
+                                        onClick = {
+                                            lastSheetInteractionAt = System.currentTimeMillis()
+                                            surveyNavPoints = measurePoints
+                                            surveyNavIndex = 1
+                                            lastComputedRoute = ComputedRoute(
+                                                Triple(measurePoints[0].first, measurePoints[0].second, "Corner 1"),
+                                                Triple(measurePoints[1].first, measurePoints[1].second, "Corner 2"),
+                                                haversineMeters(measurePoints[0].first, measurePoints[0].second, measurePoints[1].first, measurePoints[1].second)
+                                            )
+                                            navigationStartedAt = System.currentTimeMillis()
+                                            isNavigating = true
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("NAVIGATE CORNERS (${measurePoints.size - 1} legs)", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                                 }
                             }
                         }
@@ -1256,29 +1963,98 @@ fun InteractiveMapView(
                                         mapPendingSave = PendingSave(entry.type, entry.label, entry.latitude, entry.longitude, radius = null)
                                         showSaveDialog = true
                                     }, deviceBearing = if (dashboardViewModel.compassSupported.value) dashboardViewModel.bearing.value else null,
-                                    onOpenBusinessProfile = onViewOwnerProfile, onOpenSource = onOpenBrowser)
+                                    onOpenBusinessProfile = onViewOwnerProfile, onOpenSource = onOpenBrowser,
+                                    onRenderAsImage = { intel ->
+                                        coroutineScope.launch {
+                                            try {
+                                                val type = object : com.google.gson.reflect.TypeToken<List<Map<String, Double>>>() {}.type
+                                                val rawPoints: List<Map<String, Double>> = com.google.gson.Gson().fromJson(intel.polylineJson, type)
+                                                val points = rawPoints.mapNotNull { p -> p["lat"]?.let { lat -> p["lon"]?.let { lon -> lat to lon } } }
+                                                val unit = intel.unit ?: "ft"
+                                                val (perimeterMeters, areaMeters) = polygonPerimeterAndAreaMeters(points)
+                                                val dimensions = "${formatMeasure(perimeterMeters, unit)} perimeter, ${formatArea(areaMeters, unit)} area"
+                                                val scaleDescription = if (intel.type == "ARCH_LINE") "room/floor plan" else "property boundary survey"
+
+                                                viewModel.loadTrend("Survey: ${intel.label}")
+                                                // A shape saved with its own photo flows straight into
+                                                // the conversation as an attachment, same as the
+                                                // existing "Discuss with AI" intel button does.
+                                                intel.thumbnailPath?.let { path ->
+                                                    val uri = if (path.startsWith("http")) {
+                                                        downloadToLocalUri(mapChatContext, path)
+                                                    } else {
+                                                        Uri.fromFile(File(path))
+                                                    }
+                                                    uri?.let { viewModel.addPendingAttachment(it) }
+                                                }
+                                                // Deliberately NOT an auto-confirmed one-shot render --
+                                                // this drops the user into a real conversation (minichat,
+                                                // scoped to this shape) where they can refine it by text,
+                                                // voice note, or attached photo/video before confirming,
+                                                // using the exact same chat input bar every other
+                                                // conversation already has. "architectural render" + "to
+                                                // scale" below match ARCH_IMAGE_PHRASES so the chat
+                                                // auto-routes to the Architectural Render provider.
+                                                val context = buildString {
+                                                    append("[SURVEY_CONTEXT] Discussing a saved $scaleDescription: \"${intel.label}\". ")
+                                                    append("${points.size} marked corners, $dimensions.")
+                                                }
+                                                viewModel.sendMessage(
+                                                    "$context\n\nI'd like an architectural render of this, to scale — ask me anything you need first.",
+                                                    trendTitle = "Survey: ${intel.label}"
+                                                )
+                                                isChatVisible = true
+                                            } catch (e: Exception) {
+                                                snackbarHostState.showSnackbar("Couldn't read this shape's points.")
+                                            }
+                                        }
+                                    })
                                     3 -> ScanTabView(mapViewModel)
+                                    4 -> NavHistoryTabView(mapViewModel)
                                 }
                             }
                         }
 
+                        // Collapsed state (72dp) only has room for the drag
+                        // handle above -- this row alone needs ~76dp (36dp
+                        // buttons + its own 16dp top/bottom padding), so
+                        // rendering it unconditionally meant it was already
+                        // clipped past the Surface's height at collapsed
+                        // size, with its buttons partly/fully cut off and
+                        // untappable. Tapping the collapsed sheet still
+                        // expands it either way (the whole Surface above is
+                        // .clickable { isHudExpanded = true }), so hiding
+                        // this nav row while collapsed loses no reachability.
+                        if (isHudExpanded) {
                         Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(
                                 modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                listOf("EXPLORE", "YOU", "INTEL", "SCAN").forEachIndexed { index, title ->
+                                listOf("EXPLORE", "YOU", "INTEL", "SCAN", "TRIPS").forEachIndexed { index, title ->
                                     val sel = selectedNavTab == index
                                     TextButton(onClick = { selectedNavTab = index; isHudExpanded = true }, colors = ButtonDefaults.textButtonColors(containerColor = if(sel) MaterialTheme.colorScheme.primary else Color.Transparent, contentColor = if(sel) Color.White else MaterialTheme.colorScheme.onSurface), modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(title, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold) }
                                 }
                                 if (isHudExpanded) {
                                     VerticalDivider(modifier = Modifier.height(20.dp).padding(horizontal = 4.dp), color = Color.Gray.copy(alpha = 0.3f))
+                                    // Explicit opt-in only -- dragging already
+                                    // reaches expandedPx (92%), this goes the
+                                    // rest of the way to fully cover the map,
+                                    // for whoever actually wants that.
+                                    IconButton(onClick = { isSheetFullscreen = !isSheetFullscreen }, modifier = Modifier.size(32.dp)) {
+                                        Icon(
+                                            if (isSheetFullscreen) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+                                            if (isSheetFullscreen) "Exit fullscreen panel" else "Expand panel to fullscreen",
+                                            modifier = Modifier.size(16.dp), tint = Color.Gray
+                                        )
+                                    }
                                     IconButton(onClick = { isHudExpanded = false }, modifier = Modifier.size(32.dp)) {
                                         Icon(Icons.Default.Close, "Collapse", modifier = Modifier.size(16.dp), tint = Color.Gray)
                                     }
                                 }
                             }
                             FloatingActionButton(onClick = { isChatVisible = !isChatVisible }, containerColor = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp)) { Icon(if(isChatVisible) Icons.Default.ExpandMore else Icons.Default.Psychology, null) }
+                        }
                         }
                     }
                 }
@@ -1300,7 +2076,7 @@ fun InteractiveMapView(
                             IconButton(onClick = { isChatVisible = false }) { Icon(Icons.Default.Close, null) }
                         }
                         LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
-                            items(messages, key = { it.id ?: it.hashCode() }) { msg -> ChatBubble(msg, viewModel, {}, { _, _ -> }, snackbarHostState, coroutineScope) }
+                            items(messages, key = { it.id ?: it.hashCode() }) { msg -> ChatBubble(msg, viewModel, {}, { _, _ -> }, snackbarHostState, coroutineScope, onOpenBrowser = onOpenBrowser) }
                             if (viewModel.isLoading.value) item { TypingIndicator() }
                         }
                         val isMapChatRecording by viewModel.isRecording
@@ -1336,11 +2112,8 @@ fun InteractiveMapView(
                                     }
                                 },
                                 onScreenRecordClick = {
-                                    viewModel.startScreenRecord()
-                                    val recordIntent = Intent(mapChatContext, com.example.mistreal_mini.service.recording.ScreenRecordService::class.java).apply {
-                                        action = "START"
-                                    }
-                                    mapChatContext.startForegroundService(recordIntent)
+                                    val manager = mapChatContext.getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                                    mapScreenRecordLauncher.launch(manager.createScreenCaptureIntent())
                                 },
                                 onCameraClick = { captureMapCameraImage() },
                                 onVideoClick = { captureMapVideo() },
@@ -1379,7 +2152,14 @@ fun InteractiveMapView(
                             dashboardViewModel.bearing.value, mapPendingSave!!.radius, groupName, thumbnailUri = photoUri,
                             polylinePoints = mapPendingSave!!.polylinePoints, unit = mapPendingSave!!.unit
                         )
-                        if (mapPendingSave!!.polylinePoints != null) {
+                        if (mapPendingSave!!.type == "ROAD_LINE") {
+                            // Confirming the road doesn't exit the whole tool
+                            // -- the outline it's layered on top of may still
+                            // be mid-survey.
+                            roadDrawMode = false
+                            roadPoints = emptyList()
+                            webViewInstance?.evaluateJavascript("isDrawingRoad = false; roadPoints = []; roadLayer.clearLayers();", null)
+                        } else if (mapPendingSave!!.polylinePoints != null) {
                             measureMode = false
                             measurePoints = emptyList()
                             webViewInstance?.evaluateJavascript("setMeasureMode(false)", null)
@@ -1395,30 +2175,38 @@ fun InteractiveMapView(
                 )
             }
 
-            if (pointPickerStage != 0) {
+            if (showPointPickerDialog && routingStage != null) {
                 val pinOptions = remember(mapViewModel.intelLog, savedIntel) {
                     mapViewModel.intelLog.map { Triple(it.latitude, it.longitude, it.label) } +
                         savedIntel.map { Triple(it.latitude, it.longitude, it.label) }
                 }
                 com.example.mistreal_mini.ui.components.PointPickerDialog(
-                    title = if (pointPickerStage == 1) "Pick start point" else "Pick destination",
+                    title = if (routingStage == 1) "Pick start point" else "Pick destination",
                     pinOptions = pinOptions,
                     onUseCurrentLocation = { mapViewModel.locationHelper.getCurrentLocation()?.let { it.latitude to it.longitude } },
-                    onDismiss = { pointPickerStage = 0; pointPickerStart = null },
+                    onDismiss = { showPointPickerDialog = false },
                     onPicked = { lat, lon, label ->
-                        if (pointPickerStage == 1) {
-                            pointPickerStart = Triple(lat, lon, label)
-                            pointPickerStage = 2
+                        // Same two-outcome resolution as the map-tap path
+                        // (onMarkerPicked) -- either source can resolve
+                        // either stage of the same routing session.
+                        val start = routeStart
+                        if (start == null) {
+                            routeStart = Triple(lat, lon, label)
+                            routingStage = 2
                         } else {
-                            pointPickerStart?.let { start ->
-                                webViewInstance?.evaluateJavascript(
-                                    "showRoute(${start.first}, ${start.second}, $lat, $lon)", null
-                                )
-                            }
-                            pointPickerStage = 0
-                            pointPickerStart = null
+                            isComputingRoute = true
+                            lastComputedRoute = ComputedRoute(start, Triple(lat, lon, label))
+                            webViewInstance?.evaluateJavascript(
+                                "showRoute(${start.first}, ${start.second}, $lat, $lon)", null
+                            )
+                            routeStart = null
+                            routingStage = 1
                         }
-                    }
+                        showPointPickerDialog = false
+                    },
+                    travelModes = mapViewModel.travelModes,
+                    selectedTravelModeId = selectedTravelMode,
+                    onTravelModeSelected = { selectedTravelMode = it }
                 )
             }
         }
@@ -1612,7 +2400,9 @@ private fun getMapHtml(): String = """
             var discoveryLayer = L.layerGroup().addTo(map);
             var businessLayer = L.layerGroup().addTo(map);
             var disasterLayer = L.layerGroup().addTo(map);
+            var jamLayer = L.layerGroup().addTo(map);
             var measureLayer = L.layerGroup().addTo(map);
+            var roadLayer = L.layerGroup().addTo(map);
             var shapesLayer = L.layerGroup().addTo(map);
             var blueprintLayer = L.layerGroup().addTo(map);
             var tacticalCircle, focusPlaceMarker, searchMarker, gpsMarker, routeLine;
@@ -1625,13 +2415,43 @@ private fun getMapHtml(): String = """
             // onMeasurePointAdded so Confirm doesn't need an async query back.
             var measureMode = false;
             var measurePoints = [];
-            function setMeasureMode(enabled) {
+            var measureUnit = 'm';
+            var measureClosingLine = null;
+            // A manually-drawn road/path, layered on top of the same survey
+            // session -- its own point list/layer so it's a separate saved
+            // row, not geometry merged into the boundary/floor outline.
+            var isDrawingRoad = false;
+            var roadPoints = [];
+            function formatMeasureDistance(meters, unit) {
+                if (unit === 'ft') return (meters * 3.28084).toFixed(0) + ' ft';
+                if (unit === 'mi') return (meters / 1609.34).toFixed(2) + ' mi';
+                if (unit === 'km') return (meters / 1000).toFixed(2) + ' km';
+                return meters.toFixed(0) + ' m';
+            }
+            function setMeasureMode(enabled, unit) {
                 measureMode = enabled;
+                measureUnit = unit || 'm';
                 measurePoints = [];
                 measureLayer.clearLayers();
+                measureClosingLine = null;
+                isDrawingRoad = false;
+                roadPoints = [];
+                roadLayer.clearLayers();
                 // Roads context only while actually surveying -- not
                 // permanently added to the main dark-canvas view.
                 if (enabled) { roadsLayer.addTo(map); } else { map.removeLayer(roadsLayer); }
+            }
+            function addRoadPoint(lat, lon) {
+                roadPoints.push([lat, lon]);
+                L.circleMarker([lat, lon], { radius: 5, color: '#757575', fillColor: '#757575', fillOpacity: 1 }).addTo(roadLayer);
+                if (roadPoints.length > 1) {
+                    var p1 = roadPoints[roadPoints.length - 2];
+                    var p2 = roadPoints[roadPoints.length - 1];
+                    var label = formatMeasureDistance(map.distance(p1, p2), measureUnit);
+                    L.polyline([p1, p2], { color: '#757575', weight: 4 })
+                        .bindTooltip(label, { permanent: true, className: 'tactical-tooltip' })
+                        .addTo(roadLayer);
+                }
             }
             function addMeasurePoint(lat, lon) {
                 measurePoints.push([lat, lon]);
@@ -1639,10 +2459,20 @@ private fun getMapHtml(): String = """
                 if (measurePoints.length > 1) {
                     var p1 = measurePoints[measurePoints.length - 2];
                     var p2 = measurePoints[measurePoints.length - 1];
-                    var feet = (map.distance(p1, p2) * 3.28084).toFixed(0);
+                    var label = formatMeasureDistance(map.distance(p1, p2), measureUnit);
                     L.polyline([p1, p2], { color: '#FFD600', weight: 3 })
-                        .bindTooltip(feet + ' ft', { permanent: true, className: 'tactical-tooltip' })
+                        .bindTooltip(label, { permanent: true, className: 'tactical-tooltip' })
                         .addTo(measureLayer);
+                }
+                // Dashed preview of the boundary closing back to the start --
+                // only once there are enough points for this to read as a
+                // boundary rather than just a line. Redrawn each call since
+                // it always needs to point at the latest last point.
+                if (measureClosingLine) { measureLayer.removeLayer(measureClosingLine); measureClosingLine = null; }
+                if (measurePoints.length > 2) {
+                    var first = measurePoints[0];
+                    var last = measurePoints[measurePoints.length - 1];
+                    measureClosingLine = L.polyline([last, first], { color: '#FFD600', weight: 2, dashArray: '6,6', opacity: 0.6 }).addTo(measureLayer);
                 }
             }
             // Saved property outlines (SavedIntelEntity.polylineJson) -- an
@@ -1657,10 +2487,11 @@ private fun getMapHtml(): String = """
                         if (latlngs.length < 2) return;
                         var poly = L.polygon(latlngs, { color: '#FFD600', weight: 3, fillOpacity: 0.08 }).addTo(shapesLayer);
                         poly.bindTooltip(escapeHtml(s.label), { permanent: false });
+                        var shapeUnit = s.unit || 'ft';
                         for (var i = 1; i < latlngs.length; i++) {
-                            var feet = (map.distance(latlngs[i - 1], latlngs[i]) * 3.28084).toFixed(0);
+                            var label = formatMeasureDistance(map.distance(latlngs[i - 1], latlngs[i]), shapeUnit);
                             L.polyline([latlngs[i - 1], latlngs[i]], { color: '#FFD600', weight: 2, opacity: 0.7 })
-                                .bindTooltip(feet + ' ft', { permanent: true, className: 'tactical-tooltip' })
+                                .bindTooltip(label, { permanent: true, className: 'tactical-tooltip' })
                                 .addTo(shapesLayer);
                         }
                     });
@@ -1704,17 +2535,68 @@ private fun getMapHtml(): String = """
             // Routing via OSRM's free public demo server — no API key needed, but it's
             // a shared rate-limited evaluation instance, not a production SLA. A
             // dedicated OSRM instance or a paid provider (Mapbox/Google Directions) is
-            // the right call if real traffic needs this reliably.
+            // the right call if real traffic needs this reliably. routeProfile/
+            // routeModeIcon are pushed from Kotlin via setRouteProfile() whenever the
+            // user picks a travel mode -- routeProfile null (e.g. "flying") means no
+            // real road-network routing makes sense, so this always draws a straight
+            // great-circle-ish line rather than attempting an OSRM fetch.
+            var routeProfile = 'driving';
+            var routeModeIcon = '🚗';
+            var travelAnimMarker = null;
+            function setRouteProfile(profile, icon) {
+                routeProfile = profile || null;
+                routeModeIcon = icon || '🚗';
+            }
+            function straightLineRoute(lat1, lon1, lat2, lon2) {
+                if (routeLine) map.removeLayer(routeLine);
+                var coords = [[lat1, lon1], [lat2, lon2]];
+                routeLine = L.polyline(coords, { color: '#00E5FF', weight: 5, opacity: 0.85, dashArray: '8,8' }).addTo(map);
+                var distanceMeters = map.distance([lat1, lon1], [lat2, lon2]);
+                animateAlongRoute(coords, function() {
+                    map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
+                    AndroidMap.onRouteComputed(0, distanceMeters);
+                });
+            }
             function showRoute(lat1, lon1, lat2, lon2) {
-                var url = 'https://router.project-osrm.org/route/v1/driving/' + lon1 + ',' + lat1 + ';' + lon2 + ',' + lat2 + '?overview=full&geometries=geojson';
+                if (!routeProfile) { straightLineRoute(lat1, lon1, lat2, lon2); return; }
+                var url = 'https://router.project-osrm.org/route/v1/' + routeProfile + '/' + lon1 + ',' + lat1 + ';' + lon2 + ',' + lat2 + '?overview=full&geometries=geojson';
                 fetch(url).then(function(r) { return r.json(); }).then(function(data) {
-                    if (!data.routes || data.routes.length === 0) { AndroidMap.onRouteError('No route found'); return; }
+                    if (!data.routes || data.routes.length === 0) { straightLineRoute(lat1, lon1, lat2, lon2); return; }
                     if (routeLine) map.removeLayer(routeLine);
                     var coords = data.routes[0].geometry.coordinates.map(function(c) { return [c[1], c[0]]; });
                     routeLine = L.polyline(coords, { color: '#00E5FF', weight: 5, opacity: 0.85 }).addTo(map);
-                    map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
-                    AndroidMap.onRouteComputed(data.routes[0].duration, data.routes[0].distance);
-                }).catch(function(e) { AndroidMap.onRouteError(String(e)); });
+                    animateAlongRoute(coords, function() {
+                        map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
+                        AndroidMap.onRouteComputed(data.routes[0].duration, data.routes[0].distance);
+                    });
+                // Non-driving profiles are commonly unavailable on OSRM's public
+                // demo server -- degrade to a straight line instead of failing
+                // outright.
+                }).catch(function(e) { straightLineRoute(lat1, lon1, lat2, lon2); });
+            }
+            function animateAlongRoute(coords, onDone) {
+                if (travelAnimMarker) { map.removeLayer(travelAnimMarker); travelAnimMarker = null; }
+                if (!coords || coords.length < 2) { onDone(); return; }
+                var icon = L.divIcon({
+                    html: '<div style="font-size:22px;">' + routeModeIcon + '</div>',
+                    className: '', iconSize: [28, 28], iconAnchor: [14, 14]
+                });
+                travelAnimMarker = L.marker(coords[0], { icon: icon }).addTo(map);
+                var durationMs = 1500;
+                var startTime = null;
+                function step(timestamp) {
+                    if (!startTime) startTime = timestamp;
+                    var t = Math.min(1, (timestamp - startTime) / durationMs);
+                    var idx = Math.min(coords.length - 1, Math.floor(t * (coords.length - 1)));
+                    if (travelAnimMarker) travelAnimMarker.setLatLng(coords[idx]);
+                    if (t < 1) {
+                        requestAnimationFrame(step);
+                    } else {
+                        if (travelAnimMarker) { map.removeLayer(travelAnimMarker); travelAnimMarker = null; }
+                        onDone();
+                    }
+                }
+                requestAnimationFrame(step);
             }
 
             function clearRoute() {
@@ -1814,7 +2696,10 @@ private fun getMapHtml(): String = """
                 AndroidMap.onMapCenterReported(center.lat, center.lng);
             }
             map.on('click', function(e) {
-                if (measureMode) {
+                if (measureMode && isDrawingRoad) {
+                    addRoadPoint(e.latlng.lat, e.latlng.lng);
+                    AndroidMap.onRoadPointAdded(e.latlng.lat, e.latlng.lng);
+                } else if (measureMode) {
                     addMeasurePoint(e.latlng.lat, e.latlng.lng);
                     AndroidMap.onMeasurePointAdded(e.latlng.lat, e.latlng.lng);
                 } else {
@@ -1907,6 +2792,23 @@ private fun getMapHtml(): String = """
                         marker.bindPopup(popupContent);
                     });
                 } catch(e) { console.error("Disaster Marker Parse Error:", e); }
+            }
+
+            function renderJams(json) {
+                jamLayer.clearLayers();
+                try {
+                    var results = JSON.parse(json);
+                    results.forEach(function(r) {
+                        var icon = L.divIcon({
+                            html: '<div style="background:#FBC02D;border:2px solid #fff;border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 1px 4px rgba(0,0,0,0.5);">🚦</div>',
+                            className: '', iconSize: [24, 24], iconAnchor: [12, 12]
+                        });
+                        var marker = L.marker([r.latitude, r.longitude], { icon: icon }).addTo(jamLayer);
+                        var count = r.reportCount || 0;
+                        var popupContent = "<div style='min-width:140px;'><b>Traffic reported</b><br><small>" + count + " driver" + (count === 1 ? "" : "s") + " confirmed</small></div>";
+                        marker.bindPopup(popupContent);
+                    });
+                } catch(e) { console.error("Jam Marker Parse Error:", e); }
             }
         </script>
     </body>

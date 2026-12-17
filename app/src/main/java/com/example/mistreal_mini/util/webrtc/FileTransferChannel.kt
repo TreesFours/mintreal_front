@@ -39,11 +39,17 @@ class FileTransferChannel(
     private val channel: DataChannel,
     private val context: Context,
     private val onIncomingProgress: (fileName: String, received: Long, total: Long) -> Unit = { _, _, _ -> },
-    private val onFileReceived: (fileName: String, mimeType: String, file: File) -> Unit = { _, _, _ -> }
+    // shareGlobally carries the sender's own choice through to the
+    // receiver — lets a viewer send something to the host privately
+    // (shareGlobally=false) instead of it automatically relaying to every
+    // other viewer (see WatchHostService's onFileReceived, which only
+    // calls sendFileToViewers when this is true).
+    private val onFileReceived: (fileName: String, mimeType: String, file: File, shareGlobally: Boolean) -> Unit = { _, _, _, _ -> }
 ) {
     private var receivingFileName: String? = null
     private var receivingMimeType: String? = null
     private var receivingTotalBytes: Long = 0
+    private var receivingShareGlobally: Boolean = true
     private var receivingFile: File? = null
     private var receivingStream: FileOutputStream? = null
     private var receivedBytes: Long = 0
@@ -76,7 +82,7 @@ class FileTransferChannel(
                 val file = receivingFile
                 val name = receivingFileName
                 val mime = receivingMimeType ?: "application/octet-stream"
-                if (file != null && name != null) onFileReceived(name, mime, file)
+                if (file != null && name != null) onFileReceived(name, mime, file, receivingShareGlobally)
                 receivingStream = null
                 receivingFile = null
                 receivingFileName = null
@@ -85,6 +91,10 @@ class FileTransferChannel(
                 receivingFileName = json.getString("fileName")
                 receivingMimeType = json.optString("mimeType", "application/octet-stream")
                 receivingTotalBytes = json.optLong("totalBytes", -1L)
+                // Default true: host-picked broadcasts (sendFileToViewers)
+                // never set this field at all, and those should keep their
+                // existing "goes to everyone" behavior unchanged.
+                receivingShareGlobally = json.optBoolean("shareGlobally", true)
                 receivedBytes = 0
                 val dir = File(context.cacheDir, "watchhub_transfers").apply { mkdirs() }
                 val target = File(dir, "${System.currentTimeMillis()}_${sanitizeFileName(receivingFileName!!)}")
@@ -109,7 +119,12 @@ class FileTransferChannel(
         onIncomingProgress(receivingFileName ?: "", receivedBytes, receivingTotalBytes)
     }
 
-    fun sendFile(uri: Uri, onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }, onComplete: () -> Unit = {}) {
+    fun sendFile(
+        uri: Uri,
+        shareGlobally: Boolean = true,
+        onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> },
+        onComplete: () -> Unit = {}
+    ) {
         sendQueue.put {
             try {
                 val contentResolver = context.contentResolver
@@ -124,6 +139,7 @@ class FileTransferChannel(
                     put("fileName", fileName)
                     put("mimeType", mimeType)
                     put("totalBytes", totalBytes)
+                    put("shareGlobally", shareGlobally)
                 }
                 channel.send(DataChannel.Buffer(ByteBuffer.wrap(header.toString().toByteArray(StandardCharsets.UTF_8)), false))
 

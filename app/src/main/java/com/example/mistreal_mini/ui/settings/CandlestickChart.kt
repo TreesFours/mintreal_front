@@ -25,12 +25,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mistreal_mini.data.api.MarketCandle
 
-private val GREEN = Color(0xFF2E7D32)
-private val RED = Color(0xFFC62828)
+// MT5-style mint/coral instead of the previous muddy forest-green/dark-red
+// — matches the reference screenshot's candle coloring directly.
+private val GREEN = Color(0xFF26A69A)
+private val RED = Color(0xFFEF5350)
 private val MOVING_AVERAGE_COLOR = Color(0xFF2196F3)
 private val TREND_LINE_COLOR = Color(0xFFFFA000)
 private val FIBONACCI_COLOR = Color(0xFFBA68C8)
+private val GRID_COLOR = Color.White.copy(alpha = 0.12f)
+private val AXIS_TEXT_COLOR = Color.White.copy(alpha = 0.6f)
 private const val MOVING_AVERAGE_PERIOD = 20
+private const val PRICE_GRID_LINES = 5
+private const val TIME_GRID_LINES = 4
 
 // Standard retracement ratios — drawn between the visible range's high and
 // low, same convention every charting platform uses (0%/100% are the
@@ -77,6 +83,24 @@ fun CandlestickChart(
         }
     }
 
+    // Prices this chart shows range from sub-$1 forex pairs to $100k+ crypto
+    // — a fixed decimal count would be wrong at one end or the other, same
+    // reasoning MT5's own axis uses variable precision per instrument.
+    fun formatPrice(price: Double): String = when {
+        price < 10 -> "%.4f".format(price)
+        price < 1000 -> "%.2f".format(price)
+        else -> "%,.2f".format(price)
+    }
+
+    val timeFormatter = remember(candles) {
+        val spanMs = (candles.last().timestamp - candles.first().timestamp).coerceAtLeast(1)
+        // Intraday series (a handful of hours/days) show time-of-day; longer
+        // daily/weekly series show the date — matching the reference's own
+        // "10 Dec 20:00" (intraday) vs a plain date for a wider range.
+        val pattern = if (spanMs < 3L * 24 * 60 * 60 * 1000) "d MMM HH:mm" else "d MMM"
+        java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault())
+    }
+
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -90,14 +114,60 @@ fun CandlestickChart(
                 )
             }
     ) {
-        val width = size.width
-        val height = size.height
-        val slot = width / candles.size
+        // Reserved gutters for the right-side price axis and bottom time
+        // axis — candles/gridlines draw within [0, chartWidth] x
+        // [0, chartHeight] only, same MT5 layout as the reference screenshot
+        // rather than the previous edge-to-edge, axis-free canvas.
+        val priceAxisWidth = 64.dp.toPx()
+        val timeAxisHeight = 20.dp.toPx()
+        val chartWidth = size.width - priceAxisWidth
+        val chartHeight = size.height - timeAxisHeight
+        val slot = chartWidth / candles.size
         val bodyWidth = (slot * 0.6f).coerceAtLeast(1f)
 
         fun yFor(price: Double): Float {
             val fraction = (price - minPrice) / range
-            return height - (fraction * height).toFloat()
+            return chartHeight - (fraction * chartHeight).toFloat()
+        }
+
+        // Horizontal gridlines + right-axis price labels, evenly spaced
+        // across the visible range.
+        for (i in 0..PRICE_GRID_LINES) {
+            val price = minPrice + range * (i.toDouble() / PRICE_GRID_LINES)
+            val y = yFor(price)
+            drawLine(
+                color = GRID_COLOR,
+                start = Offset(0f, y),
+                end = Offset(chartWidth, y),
+                strokeWidth = 1f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+            )
+            drawText(
+                textMeasurer = textMeasurer,
+                text = formatPrice(price),
+                topLeft = Offset(chartWidth + 6f, (y - 7f).coerceIn(0f, chartHeight - 14f)),
+                style = TextStyle(color = AXIS_TEXT_COLOR, fontSize = 9.sp)
+            )
+        }
+
+        // Vertical gridlines + bottom-axis time labels.
+        for (i in 0..TIME_GRID_LINES) {
+            val index = ((candles.size - 1) * i / TIME_GRID_LINES).coerceIn(0, candles.size - 1)
+            val x = index * slot + slot / 2f
+            drawLine(
+                color = GRID_COLOR,
+                start = Offset(x, 0f),
+                end = Offset(x, chartHeight),
+                strokeWidth = 1f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+            )
+            val label = timeFormatter.format(java.util.Date(candles[index].timestamp))
+            drawText(
+                textMeasurer = textMeasurer,
+                text = label,
+                topLeft = Offset((x - 20f).coerceIn(0f, chartWidth - 50f), chartHeight + 4f),
+                style = TextStyle(color = AXIS_TEXT_COLOR, fontSize = 8.sp)
+            )
         }
 
         candles.forEachIndexed { index, candle ->
@@ -124,6 +194,33 @@ fun CandlestickChart(
             )
         }
 
+        // Live-price readout — a solid highlight band at the latest close,
+        // same "colored pill crossing into the price axis" treatment MT5
+        // uses for its bid/ask lines. This app only has OHLC data, not a
+        // real bid/ask spread, so this is one line (last close), not two.
+        val lastCandle = candles.last()
+        val lastColor = if (lastCandle.close >= lastCandle.open) GREEN else RED
+        val lastY = yFor(lastCandle.close)
+        drawLine(
+            color = lastColor.copy(alpha = 0.7f),
+            start = Offset(0f, lastY),
+            end = Offset(chartWidth, lastY),
+            strokeWidth = 1f
+        )
+        val priceLabel = formatPrice(lastCandle.close)
+        val labelLayout = textMeasurer.measure(priceLabel, style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold))
+        drawRect(
+            color = lastColor,
+            topLeft = Offset(chartWidth, lastY - labelLayout.size.height / 2f - 2f),
+            size = androidx.compose.ui.geometry.Size(priceAxisWidth, labelLayout.size.height + 4f)
+        )
+        drawText(
+            textMeasurer = textMeasurer,
+            text = priceLabel,
+            topLeft = Offset(chartWidth + 4f, lastY - labelLayout.size.height / 2f),
+            style = TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        )
+
         if (showMovingAverage) {
             var previousPoint: Offset? = null
             movingAverages.forEachIndexed { index, average ->
@@ -144,14 +241,14 @@ fun CandlestickChart(
                 drawLine(
                     color = FIBONACCI_COLOR.copy(alpha = 0.6f),
                     start = Offset(0f, y),
-                    end = Offset(width, y),
+                    end = Offset(chartWidth, y),
                     strokeWidth = 1f,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
                 )
                 drawText(
                     textMeasurer = textMeasurer,
                     text = "${(ratio * 100).toInt()}% ${"%.4f".format(price)}",
-                    topLeft = Offset(4f, (y - 14f).coerceIn(0f, height - 14f)),
+                    topLeft = Offset(4f, (y - 14f).coerceIn(0f, chartHeight - 14f)),
                     style = TextStyle(color = FIBONACCI_COLOR, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 )
             }

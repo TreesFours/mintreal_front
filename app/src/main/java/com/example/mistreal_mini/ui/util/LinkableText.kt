@@ -18,12 +18,21 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 
+/**
+ * [onOpenBrowser] defaults to Compose's own LocalUriHandler (hands off to
+ * the system default browser, e.g. Chrome) only when a caller doesn't
+ * provide one -- every link in an AI reply or chat message was silently
+ * leaving the app's own in-app browser that way, with no override point to
+ * fix it from. Callers that DO pass a real onOpenBrowser (routing to
+ * Routes.browser(url)) keep every link inside the app.
+ */
 @Composable
 fun LinkableText(
     text: String,
     modifier: Modifier = Modifier,
     textColor: Color = LocalContentColor.current,
-    style: TextStyle = MaterialTheme.typography.bodyMedium
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    onOpenBrowser: ((String) -> Unit)? = null
 ) {
     val uriHandler = LocalUriHandler.current
     // Pattern for URLs
@@ -88,7 +97,7 @@ fun LinkableText(
             annotatedString.getStringAnnotations(tag = "URL", start = offset, end = offset)
                 .firstOrNull()?.let { annotation ->
                     try {
-                        uriHandler.openUri(annotation.item)
+                        if (onOpenBrowser != null) onOpenBrowser(annotation.item) else uriHandler.openUri(annotation.item)
                     } catch (e: Exception) {}
                 }
         }

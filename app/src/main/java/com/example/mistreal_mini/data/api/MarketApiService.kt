@@ -38,13 +38,13 @@ interface MarketApiService {
     suspend fun getAlerts(@Query("deviceId") deviceId: String): MarketAlertListResponse
 
     @DELETE("api/markets/alerts/{id}")
-    suspend fun deleteAlert(@Path("id") id: Int): GenericSuccessResponse
+    suspend fun deleteAlert(@Path("id") id: Int, @Query("deviceId") deviceId: String): GenericSuccessResponse
 
     @GET("api/markets/alerts/pending")
     suspend fun getPendingAlerts(@Query("deviceId") deviceId: String): MarketAlertListResponse
 
     @POST("api/markets/alerts/{id}/acknowledge")
-    suspend fun acknowledgeAlert(@Path("id") id: Int): GenericSuccessResponse
+    suspend fun acknowledgeAlert(@Path("id") id: Int, @Query("deviceId") deviceId: String): GenericSuccessResponse
 }
 
 data class MarketQuote(

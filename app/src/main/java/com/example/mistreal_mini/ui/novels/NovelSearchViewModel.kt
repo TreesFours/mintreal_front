@@ -28,6 +28,13 @@ class NovelSearchViewModel @Inject constructor(
     private val _openedUrl = MutableStateFlow<String?>(null)
     val openedUrl: StateFlow<String?> = _openedUrl.asStateFlow()
 
+    // Only ever set when the backend confirmed (Archive.org metadata, not
+    // assumed) this specific book has a genuinely open, non-lending-
+    // restricted PDF -- see getReadableBookUrl's own comment for why most
+    // OpenLibrary-linked scans do NOT qualify despite listing a PDF file.
+    private val _readablePdf = MutableStateFlow<Pair<String, String>?>(null) // title to pdfUrl
+    val readablePdf: StateFlow<Pair<String, String>?> = _readablePdf.asStateFlow()
+
     fun search(query: String) {
         if (query.isBlank()) {
             _results.value = Resource.Success(emptyList())
@@ -39,11 +46,14 @@ class NovelSearchViewModel @Inject constructor(
         }
     }
 
-    fun openBook(workKey: String) {
+    fun openBook(workKey: String, title: String) {
         viewModelScope.launch {
             _openingWorkKey.value = workKey
             when (val result = infoRepository.getNovelReadUrl(workKey)) {
-                is Resource.Success -> _openedUrl.value = result.data
+                is Resource.Success -> {
+                    val (url, pdfUrl) = result.data ?: (null to null)
+                    if (pdfUrl != null) _readablePdf.value = title to pdfUrl else if (url != null) _openedUrl.value = url
+                }
                 else -> {}
             }
             _openingWorkKey.value = null
@@ -52,5 +62,9 @@ class NovelSearchViewModel @Inject constructor(
 
     fun consumeOpenedUrl() {
         _openedUrl.value = null
+    }
+
+    fun consumeReadablePdf() {
+        _readablePdf.value = null
     }
 }

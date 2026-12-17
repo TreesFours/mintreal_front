@@ -5,10 +5,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.mistreal_mini.data.api.TravelModeDefinition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /**
@@ -30,13 +36,24 @@ import kotlinx.coroutines.launch
  * sources for a single (lat, lon, label): a saved/logged pin, a typed
  * search, or the device's current location.
  */
+private fun iconForTravelMode(iconName: String): ImageVector = when (iconName) {
+    "DirectionsWalk" -> Icons.Default.DirectionsWalk
+    "Flight" -> Icons.Default.Flight
+    else -> Icons.Default.DirectionsCar
+}
+
 @Composable
 fun PointPickerDialog(
     title: String,
     pinOptions: List<Triple<Double, Double, String>>,
     onUseCurrentLocation: suspend () -> Pair<Double, Double>?,
     onDismiss: () -> Unit,
-    onPicked: (lat: Double, lon: Double, label: String) -> Unit
+    onPicked: (lat: Double, lon: Double, label: String) -> Unit,
+    // Catalog comes from the backend (travelModeCatalog.ts via /api/config)
+    // so this picker renders whatever's listed there, not a hardcoded set.
+    travelModes: List<TravelModeDefinition> = emptyList(),
+    selectedTravelModeId: String? = null,
+    onTravelModeSelected: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -50,6 +67,18 @@ fun PointPickerDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (travelModes.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        travelModes.forEach { mode ->
+                            FilterChip(
+                                selected = mode.id == selectedTravelModeId,
+                                onClick = { onTravelModeSelected(mode.id) },
+                                label = { Text(mode.label, fontSize = 11.sp) },
+                                leadingIcon = { Icon(iconForTravelMode(mode.iconName), null, modifier = Modifier.size(16.dp)) }
+                            )
+                        }
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = searchText,

@@ -92,6 +92,7 @@ class MeetupRepository @Inject constructor(
         photoUri: Uri?
     ): Resource<Boolean> = safeApiCall("Failed to confirm meetup") {
         val photoBase64 = photoUri?.let { FileUtil.uriToBase64(context, it) }
+        if (photoUri != null && photoBase64 == null) return@safeApiCall Resource.Error("Couldn't read the attached proof photo — try reattaching it.")
         val photoMimeType = photoUri?.let { FileUtil.getMimeType(context, it) }
         val response = api.confirmMeetup(
             meetupId,

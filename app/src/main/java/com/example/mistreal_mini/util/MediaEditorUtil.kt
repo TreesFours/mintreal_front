@@ -64,7 +64,14 @@ object MediaEditorUtil {
                     else -> "jpg"
                 }
                 val format = if (extension == "png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-                val file = File(context.cacheDir, "ai_generated_${System.currentTimeMillis()}.$extension")
+                // filesDir, not cacheDir -- this file is referenced forever
+                // from a persisted chat row (attachmentPaths), but cacheDir
+                // is explicitly documented as OS-reclaimable at any time.
+                // That mismatch was the real cause of "AI images don't load
+                // after closing and reopening the app": the DB row survived,
+                // the file it pointed at didn't.
+                val mediaDir = File(context.filesDir, "generated_media").apply { mkdirs() }
+                val file = File(mediaDir, "ai_generated_${System.currentTimeMillis()}.$extension")
                 FileOutputStream(file).use { out -> tagged.compress(format, 92, out) }
                 FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             } catch (e: Exception) {
@@ -683,6 +690,50 @@ object MediaEditorUtil {
 
                         override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                             Timber.e(exportException, "Voice-over mux failed")
+                            if (continuation.isActive) continuation.resume(null)
+                        }
+                    })
+                    .build()
+
+                transformer.start(composition, outputFile.absolutePath)
+
+                continuation.invokeOnCancellation { transformer.cancel() }
+            }
+        }
+
+    /**
+     * Concatenates [clips] end-to-end into one exported video — a single
+     * [EditedMediaItemSequence] holding every clip in order, same
+     * Composition/Transformer machinery [addAudioToVideo] already uses for
+     * a parallel (overlaid) sequence, just one sequential sequence instead
+     * of two parallel ones. No crossfade/dissolve between clips yet (that
+     * needs a custom per-boundary alpha-ramp effect, a separate piece of
+     * work) — this is a straight cut at each join, same as any basic
+     * video-combine tool's default.
+     */
+    suspend fun combineVideos(context: Context, clips: List<Uri>): Uri? =
+        withContext(Dispatchers.Main) {
+            if (clips.isEmpty()) return@withContext null
+            suspendCancellableCoroutine { continuation ->
+                val outputFile = File(context.cacheDir, "combined_${System.currentTimeMillis()}.mp4")
+
+                val items = clips.map { uri -> EditedMediaItem.Builder(MediaItem.fromUri(uri)).build() }
+                val composition = androidx.media3.transformer.Composition.Builder(
+                    androidx.media3.transformer.EditedMediaItemSequence(items)
+                ).build()
+
+                val transformer = Transformer.Builder(context)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            if (continuation.isActive) {
+                                continuation.resume(
+                                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile)
+                                )
+                            }
+                        }
+
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            Timber.e(exportException, "Video combine failed")
                             if (continuation.isActive) continuation.resume(null)
                         }
                     })

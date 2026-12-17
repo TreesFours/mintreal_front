@@ -100,15 +100,18 @@ class ComfortMeetViewModel @Inject constructor(
      * escalation sweep — that one fires a real Guardian alert
      * (HandleDistressUseCase, triggerType "meetup_panic") on its own once a
      * meetup goes unconfirmed past the user's configured window. This is
-     * the same trigger type, fired on demand instead of on a timeout, so
-     * both paths show up identically to anyone watching the alert feed.
+     * the same trigger type, fired on demand instead of on a timeout, with
+     * the real meetupId now threaded through too — without it, the backend's
+     * dedup check can't tell this manual alert already covers the same
+     * meetup, and would fire a second, duplicate one once the auto-sweep
+     * later also finds it silent.
      */
-    fun triggerPanic() {
+    fun triggerPanic(meetupId: Int) {
         if (_panicState.value == PanicState.SENDING || _panicState.value == PanicState.FIRED) return
         _panicState.value = PanicState.SENDING
         viewModelScope.launch {
             val deviceId = deviceIdProvider.deviceId
-            when (handleDistressUseCase(deviceId, distressSignature = "Meetup check-in: something's wrong", triggerType = "meetup_panic")) {
+            when (handleDistressUseCase(deviceId, distressSignature = "Meetup check-in: something's wrong", triggerType = "meetup_panic", meetupId = meetupId)) {
                 is Resource.Success -> _panicState.value = PanicState.FIRED
                 else -> _panicState.value = PanicState.ERROR
             }

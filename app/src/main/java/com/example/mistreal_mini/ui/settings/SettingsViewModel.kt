@@ -218,6 +218,15 @@ class SettingsViewModel @Inject constructor(
     private val _skyMeasureColor = mutableStateOf("#FF00E5FF")
     val skyMeasureColor: State<String> = _skyMeasureColor
 
+    private val _mapMeasureUnit = mutableStateOf("m")
+    val mapMeasureUnit: State<String> = _mapMeasureUnit
+
+    private val _surveyUnit = mutableStateOf("m")
+    val surveyUnit: State<String> = _surveyUnit
+
+    private val _architectureUnit = mutableStateOf("m")
+    val architectureUnit: State<String> = _architectureUnit
+
     private val _godModeTask = mutableStateOf("")
     val godModeTask: State<String> = _godModeTask
 
@@ -290,11 +299,21 @@ class SettingsViewModel @Inject constructor(
             preferenceManager.skyMeasureColor.collect { _skyMeasureColor.value = it }
         }
         viewModelScope.launch {
+            preferenceManager.mapMeasureUnit.collect { _mapMeasureUnit.value = it }
+        }
+        viewModelScope.launch {
+            preferenceManager.surveyUnit.collect { _surveyUnit.value = it }
+        }
+        viewModelScope.launch {
+            preferenceManager.architectureUnit.collect { _architectureUnit.value = it }
+        }
+        viewModelScope.launch {
             preferenceManager.godModeTask.collect { _godModeTask.value = it }
         }
         viewModelScope.launch {
             preferenceManager.godModeStyle.collect { _godModeStyle.value = it }
         }
+        checkAndRotatePersonaIfDue()
         viewModelScope.launch {
             preferenceManager.customPersonas.collect { json ->
                 val type = object : TypeToken<List<String>>() {}.type
@@ -1151,6 +1170,21 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferenceManager.setSkyMeasureColor(colorHex) }
     }
 
+    fun setMapMeasureUnit(unit: String) {
+        _mapMeasureUnit.value = unit
+        viewModelScope.launch { preferenceManager.setMapMeasureUnit(unit) }
+    }
+
+    fun setSurveyUnit(unit: String) {
+        _surveyUnit.value = unit
+        viewModelScope.launch { preferenceManager.setSurveyUnit(unit) }
+    }
+
+    fun setArchitectureUnit(unit: String) {
+        _architectureUnit.value = unit
+        viewModelScope.launch { preferenceManager.setArchitectureUnit(unit) }
+    }
+
     fun setGodModeTask(task: String) {
         _godModeTask.value = task
         viewModelScope.launch { preferenceManager.setGodModeTask(task) }
@@ -1169,7 +1203,38 @@ class SettingsViewModel @Inject constructor(
 
     fun saveRandomFreq(freq: String) {
         viewModelScope.launch {
-            // Logic to be implemented in PreferenceManager or a worker
+            preferenceManager.setRandomPersonaFreq(freq)
+            // Starting the clock now, not retroactively from whenever the
+            // persona last happened to change for an unrelated reason —
+            // otherwise turning this on could immediately rotate.
+            preferenceManager.setLastPersonaRotationAt(System.currentTimeMillis())
+        }
+    }
+
+    // Opportunistic check-and-rotate on Settings load — was a complete
+    // no-op before (saveRandomFreq's body was empty, nothing ever read the
+    // "how often" choice). Deliberately not a new background Worker: this
+    // is a minor convenience toggle, not something worth adding
+    // always-running infrastructure for.
+    private fun checkAndRotatePersonaIfDue() {
+        viewModelScope.launch {
+            val freq = preferenceManager.randomPersonaFreq.first()
+            if (freq == "off") return@launch
+            val intervalMs = if (freq == "often") 2 * 86_400_000L else 4 * 86_400_000L
+            val lastRotation = preferenceManager.lastPersonaRotationAt.first()
+            val now = System.currentTimeMillis()
+            if (now - lastRotation < intervalMs) return@launch
+
+            val type = object : TypeToken<List<String>>() {}.type
+            val personas: List<String> = try {
+                gson.fromJson(preferenceManager.customPersonas.first(), type) ?: emptyList()
+            } catch (e: Exception) {
+                emptyList()
+            }
+            if (personas.isEmpty()) return@launch
+
+            preferenceManager.setAiPersona(personas.random())
+            preferenceManager.setLastPersonaRotationAt(now)
         }
     }
 

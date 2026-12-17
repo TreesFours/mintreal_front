@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.mistreal_mini.data.model.SocialPost
@@ -58,6 +59,7 @@ fun SocialPagerView(
         } else {
             val pagerState = rememberPagerState(pageCount = { posts.size })
             val coroutineScope = rememberCoroutineScope()
+            val context = LocalContext.current
 
             HorizontalPager(
                 state = pagerState,
@@ -79,7 +81,19 @@ fun SocialPagerView(
                     onSendComment = { text ->
                         coroutineScope.launch { feedViewModel.postToSocial(deviceId, post.platform, "comment", text, post.id) }
                     },
-                    onShareClick = { /* share intent dispatched by caller via onPostClick hook if needed */ onPostClick(post) },
+                    // Was routed through onPostClick, which every real call
+                    // site wires to a plain no-op {} -- the button looked
+                    // wired but genuinely did nothing. A real Android share
+                    // sheet instead, same as every other "share" action
+                    // elsewhere in this app.
+                    onShareClick = {
+                        val shareText = "${post.content}\n\nvia Mistreal"
+                        val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                        }
+                        context.startActivity(android.content.Intent.createChooser(sendIntent, "Share post via"))
+                    },
                     onAuthorClick = { post.authorDeviceId?.let { onAuthorClick(it) } },
                     onVoiceAsk = onVoiceAsk
                 )

@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -294,15 +295,31 @@ private fun TextPostBody(
                         "comment" -> "FEEDBACK LOOP"
                         else -> "INTELLIGENCE REPORT"
                     }
+                    // maxLines/overflow on both: when this Row's available
+                    // width gets squeezed (narrow device, split-screen ad
+                    // layout, or a wide MultiPlatformCountBadge for a post
+                    // connected to many platforms), Text's default behavior
+                    // wraps at word boundaries -- with so little width left,
+                    // that degraded into near-per-character wrapping down
+                    // the card instead of just clipping with an ellipsis.
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, style = MaterialTheme.typography.labelSmall, color = brandColor, fontWeight = FontWeight.Black)
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = brandColor,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         if (post.isCommunityPost) {
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 "· via Mistreal",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.secondary,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -311,6 +328,8 @@ private fun TextPostBody(
                             post.author,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = if (post.authorDeviceId != null) Modifier.clickable { onAuthorClick() } else Modifier
                         )
                         if (capabilities.supportsFollow) {
@@ -326,9 +345,11 @@ private fun TextPostBody(
                     }
                     Text("${post.fetchDisplayName()} • ${post.getRelativeTime()}", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
                 }
-                IconButton(onClick = onAiClick) {
-                    Icon(Icons.Default.Psychology, "AI Analysis", tint = brandColor)
-                }
+                // Was a second button doing the exact same onAiClick as the
+                // action rail's own Psychology icon below -- not two
+                // different features, just the same one placed twice.
+                // Removed here, kept in the rail where every other action
+                // icon lives.
             }
 
             Spacer(modifier = Modifier.height(16.dp))

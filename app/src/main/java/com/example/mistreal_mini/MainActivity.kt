@@ -139,6 +139,15 @@ class MainActivity : FragmentActivity() {
                 val showSosDialog by _showHardwareSosDialog
                 if (showSosDialog) {
                     var countdown by remember { mutableIntStateOf(3) }
+                    val hardwareSosContext = androidx.compose.ui.platform.LocalContext.current
+                    // Now that HandleDistressUseCase can fail closed (no fake
+                    // 0,0 location), a failure here has to actually reach the
+                    // user — previously the result was discarded either way.
+                    val reportHardwareSosResult: (com.example.mistreal_mini.data.Resource<*>) -> Unit = { result ->
+                        if (result is com.example.mistreal_mini.data.Resource.Error) {
+                            Toast.makeText(hardwareSosContext, "SOS failed: ${result.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
                     LaunchedEffect(showSosDialog) {
                         while (countdown > 0) {
                             kotlinx.coroutines.delay(1000)
@@ -146,7 +155,7 @@ class MainActivity : FragmentActivity() {
                         }
                         val deviceId = deviceIdProvider.deviceId
                         scope.launch {
-                            handleDistressUseCase(deviceId = deviceId, distressSignature = "Hardware Key Fast SOS Triggered", triggerType = "hardware_key")
+                            reportHardwareSosResult(handleDistressUseCase(deviceId = deviceId, distressSignature = "Hardware Key Fast SOS Triggered", triggerType = "hardware_key"))
                         }
                         _showHardwareSosDialog.value = false
                     }
@@ -161,7 +170,7 @@ class MainActivity : FragmentActivity() {
                                 onClick = {
                                     val deviceId = deviceIdProvider.deviceId
                                     scope.launch {
-                                        handleDistressUseCase(deviceId = deviceId, distressSignature = "Hardware Key Fast SOS Triggered", triggerType = "hardware_key")
+                                        reportHardwareSosResult(handleDistressUseCase(deviceId = deviceId, distressSignature = "Hardware Key Fast SOS Triggered", triggerType = "hardware_key"))
                                     }
                                     _showHardwareSosDialog.value = false
                                 },
@@ -245,6 +254,29 @@ class MainActivity : FragmentActivity() {
                                     // Clear intent to prevent re-triggering on configuration change
                                     _intentState.value = null
                                 }
+                            }
+                        }
+
+                        // 📤 Incoming share (another app's "Share to Mistreal") --
+                        // text/EXTRA_STREAM isn't nav-route-safe (arbitrary
+                        // length, a content:// Uri with special characters),
+                        // so this hands off through IncomingShareHolder
+                        // instead of trying to encode it into the route
+                        // itself. DispatchCenterView consumes it once on
+                        // launch and clears it.
+                        LaunchedEffect(intentState) {
+                            if (intentState?.action == android.content.Intent.ACTION_SEND) {
+                                val sharedText = intentState?.getStringExtra(android.content.Intent.EXTRA_TEXT)
+                                val sharedStream = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                                    intentState?.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    intentState?.getParcelableExtra(android.content.Intent.EXTRA_STREAM)
+                                }
+                                com.example.mistreal_mini.data.IncomingShareHolder.text = sharedText
+                                com.example.mistreal_mini.data.IncomingShareHolder.attachmentUri = sharedStream
+                                navController.navigate(Routes.dashboard("dispatch"))
+                                _intentState.value = null
                             }
                         }
 
@@ -391,7 +423,8 @@ class MainActivity : FragmentActivity() {
                                 onOpenGames = { navController.navigate(Routes.GAMES) },
                                 onOpenMarket = { navController.navigate(Routes.MARKET) },
                                 onOpenReels = { navController.navigate(Routes.dashboard("reels")) },
-                                onOpenWatchHub = { navController.navigate(Routes.watchHost()) }
+                                onOpenWatchHub = { navController.navigate(Routes.watchHost()) },
+                                onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) }
                             )
                         }
                         composable(Routes.SUBSCRIPTION) {
@@ -455,7 +488,9 @@ class MainActivity : FragmentActivity() {
                                 onOpenChat = { navController.navigate(Routes.chat()) },
                                 onOpenLibrarySearch = { navController.navigate(Routes.LIBRARY_SEARCH) },
                                 onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) },
+                                onOpenBlankBrowser = { navController.navigate(Routes.browser()) },
                                 onOpenNeeds = { navController.navigate(Routes.NEEDS) },
+                                onOpenVideoEditor = { navController.navigate(Routes.VIDEO_EDITOR) },
                                 onOpenPlayer = { navController.navigate(Routes.player()) },
                                 onOpenSettings = { section -> navController.navigate(Routes.settings(section)) },
                                 onOpenSkyMeasure = { bodyId, bodyName -> navController.navigate(Routes.skyMeasure(bodyId, bodyName)) }
@@ -464,7 +499,21 @@ class MainActivity : FragmentActivity() {
                         composable(Routes.LIBRARY_SEARCH) {
                             com.example.mistreal_mini.ui.novels.NovelSearchScreen(
                                 onBack = { navController.popBackStack() },
-                                onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) }
+                                onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) },
+                                onOpenPdfReader = { title, pdfUrl -> navController.navigate(Routes.pdfViewer(title, pdfUrl)) }
+                            )
+                        }
+                        composable(
+                            Routes.PDF_VIEWER_TEMPLATE,
+                            arguments = listOf(
+                                navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("pdfUrl") { type = NavType.StringType; defaultValue = "" }
+                            )
+                        ) { backStackEntry ->
+                            com.example.mistreal_mini.ui.novels.PdfViewerScreen(
+                                title = backStackEntry.arguments?.getString("title").orEmpty(),
+                                pdfUrl = backStackEntry.arguments?.getString("pdfUrl").orEmpty(),
+                                onBack = { navController.popBackStack() }
                             )
                         }
                         composable(
@@ -539,6 +588,11 @@ class MainActivity : FragmentActivity() {
                                 onBack = { navController.popBackStack() }
                             )
                         }
+                        composable(Routes.VIDEO_EDITOR) {
+                            com.example.mistreal_mini.ui.media.VideoEditorScreen(
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
                         composable(Routes.PENDING_REVIEWS) {
                             com.example.mistreal_mini.ui.profile.PendingReviewsScreen(
                                 onBack = { navController.popBackStack() }
@@ -584,6 +638,7 @@ class MainActivity : FragmentActivity() {
                                 onOpenReels = { navController.navigate(Routes.dashboard("reels")) },
                                 onOpenWatchHub = { navController.navigate(Routes.watchHost()) },
                                 onOpenChat = { navController.navigate(Routes.chat()) },
+                                onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) },
                                 chatViewModel = chatViewModel
                             )
                         }
@@ -601,6 +656,8 @@ class MainActivity : FragmentActivity() {
                                         gamesContext.startActivity(
                                             android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(game.playUrl))
                                         )
+                                    } else if (game.sourceType == "native") {
+                                        navController.navigate(Routes.nativeGame(game.title))
                                     } else {
                                         navController.navigate(Routes.gamePlay(game.title, game.playUrl))
                                     }
@@ -638,7 +695,18 @@ class MainActivity : FragmentActivity() {
                             com.example.mistreal_mini.ui.games.GamePlayScreen(
                                 title = backStackEntry.arguments?.getString("title").orEmpty(),
                                 playUrl = backStackEntry.arguments?.getString("playUrl").orEmpty(),
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) }
+                            )
+                        }
+                        composable(
+                            Routes.NATIVE_GAME_TEMPLATE,
+                            arguments = listOf(navArgument("title") { type = NavType.StringType; defaultValue = "" })
+                        ) { backStackEntry ->
+                            com.example.mistreal_mini.ui.games.NativeRunnerScreen(
+                                title = backStackEntry.arguments?.getString("title").orEmpty(),
+                                onBack = { navController.popBackStack() },
+                                onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) }
                             )
                         }
                         composable(

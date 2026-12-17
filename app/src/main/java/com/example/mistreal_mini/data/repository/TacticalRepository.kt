@@ -103,10 +103,4 @@ class TacticalRepository @Inject constructor() {
     fun setFocusPlaceLabel(label: String?) {
         _focusPlaceLabel.value = label
     }
-
-    fun clearAmbiguousLocations() {
-        // This is UI state in the original, but if we want it here:
-        // Actually, AmbiguousLocations depends on Address which is android specific.
-        // I'll keep it in the ViewModel if possible, or use a generic list.
-    }
 }

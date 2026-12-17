@@ -30,7 +30,8 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun AdSplitScreenHost(
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit,
+    onOpenBrowser: (String) -> Unit = {}
 ) {
     val adHostViewModel: AdHostViewModel = hiltViewModel()
     val dueAd by adHostViewModel.dueAd.collectAsState()
@@ -80,13 +81,8 @@ fun AdSplitScreenHost(
                 Column(modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                     ad.caption?.let { Text(it, color = Color.White, style = MaterialTheme.typography.titleMedium) }
                     if (!ad.targetUrl.isNullOrBlank()) {
-                        val context = androidx.compose.ui.platform.LocalContext.current
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = {
-                            context.startActivity(
-                                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(ad.targetUrl))
-                            )
-                        }) { Text(ad.ctaLabel) }
+                        Button(onClick = { onOpenBrowser(ad.targetUrl) }) { Text(ad.ctaLabel) }
                     }
                 }
             }

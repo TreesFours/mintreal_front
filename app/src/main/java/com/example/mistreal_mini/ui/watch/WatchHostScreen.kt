@@ -26,11 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.mistreal_mini.data.webrtc.nearbyRuntimePermissions
 import com.example.mistreal_mini.monitor.PressureLevel
+import com.example.mistreal_mini.ui.components.MediaTransferAnimation
 import com.example.mistreal_mini.service.WatchHostService
 
-data class EarthCamItem(val id: String, val title: String, val location: String, val streamUrl: String)
+data class EarthCamItem(val id: String, val title: String, val location: String, val streamUrl: String, val streamType: String)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,6 +55,16 @@ fun WatchHostScreen(
     val pressure by WatchHostService.pressureState.collectAsState()
     val hasRecording by WatchHostService.hasRecordingState.collectAsState()
     val saveState by WatchHostService.saveState.collectAsState()
+    val outgoingFileProgress by WatchHostService.outgoingFileProgress.collectAsState()
+    val incomingFileCompleted by WatchHostService.incomingFileCompleted.collectAsState()
+    var sendAnimTrigger by remember { mutableStateOf(0) }
+    var receiveAnimTrigger by remember { mutableStateOf(0) }
+    LaunchedEffect(outgoingFileProgress != null) {
+        if (outgoingFileProgress != null) sendAnimTrigger++
+    }
+    LaunchedEffect(incomingFileCompleted) {
+        if (incomingFileCompleted != null) receiveAnimTrigger++
+    }
     var isRequesting by remember { mutableStateOf(false) }
     var selectedMediaMode by remember { mutableStateOf("screen") } // "screen", "media", "earthcam"
     var selectedMediaUri by remember { mutableStateOf<Uri?>(null) }
@@ -60,17 +72,6 @@ fun WatchHostScreen(
     var selectedEarthCam by remember { mutableStateOf<EarthCamItem?>(null) }
     var showEarthCamPicker by remember { mutableStateOf(false) }
     var pendingCoHostRequest by remember { mutableStateOf<String?>(null) }
-
-    // Public World Cams & Drone Streams
-    val sampleEarthCams = remember {
-        listOf(
-            EarthCamItem("cam_iss", "ISS Earth View", "Low Earth Orbit", "https://www.youtube.com/embed/P9C25Un7x3E?autoplay=1&mute=1"),
-            EarthCamItem("cam_1", "Times Square Live Cam", "New York, USA", "https://www.youtube.com/embed/1-iS7LArMPA?autoplay=1&mute=1"),
-            EarthCamItem("cam_2", "Shibuya Crossing Stream", "Tokyo, Japan", "https://www.youtube.com/embed/3m4aWvSmf_Y?autoplay=1&mute=1"),
-            EarthCamItem("cam_4", "Venice Canal Live", "Venice, Italy", "https://www.youtube.com/embed/v9qY2pB8k_c?autoplay=1&mute=1"),
-            EarthCamItem("cam_5", "Drone / IP Cam RTSP Stream", "Local Network Stream", "http://192.168.1.1:8080/video")
-        )
-    }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         isRequesting = false
@@ -374,16 +375,25 @@ fun WatchHostScreen(
             }
         )
     }
+
+        MediaTransferAnimation(sendAnimTrigger, receiveAnimTrigger)
     }
 
-    // World Cams & Drone RTSP Directory Dialog
+    // World Cams Directory Dialog — backed by the real, moderated
+    // camera-submission feed (cameraRoutes.ts's approved list) rather than
+    // a hardcoded sample. Only youtube/hls stream types are ever accepted
+    // server-side, so there's no custom-RTSP field here anymore — it could
+    // never actually play (see MediaBroadcastOverlay below).
     if (showEarthCamPicker) {
+        val cameraPickerViewModel: CameraPickerViewModel = hiltViewModel()
+        val cameras by cameraPickerViewModel.cameras.collectAsState()
+        val camerasLoading by cameraPickerViewModel.isLoading.collectAsState()
         var searchQuery by remember { mutableStateOf("") }
-        var customRtspUrl by remember { mutableStateOf("") }
 
-        val filteredCams = remember(searchQuery) {
-            if (searchQuery.isBlank()) sampleEarthCams
-            else sampleEarthCams.filter { it.title.contains(searchQuery, ignoreCase = true) || it.location.contains(searchQuery, ignoreCase = true) }
+        val filteredCams = remember(searchQuery, cameras) {
+            val mapped = cameras.map { EarthCamItem(it.id, it.title, it.location ?: "", it.streamUrl, it.streamType) }
+            if (searchQuery.isBlank()) mapped
+            else mapped.filter { it.title.contains(searchQuery, ignoreCase = true) || it.location.contains(searchQuery, ignoreCase = true) }
         }
 
         Dialog(onDismissRequest = { showEarthCamPicker = false }) {
@@ -397,7 +407,7 @@ fun WatchHostScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("WORLD LIVE CAMS & DRONE RTSP", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("WORLD LIVE CAMS", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         IconButton(onClick = { showEarthCamPicker = false }) { Icon(Icons.Default.Close, null) }
                     }
 
@@ -412,54 +422,42 @@ fun WatchHostScreen(
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(filteredCams) { cam ->
-                            Card(
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    selectedEarthCam = cam
-                                    showEarthCamPicker = false
-                                }
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Default.Public, null, tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(cam.title, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        Text(cam.location, fontSize = 11.sp, color = Color.Gray)
+                    if (camerasLoading) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    } else if (filteredCams.isEmpty()) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("No live cams available yet.", color = Color.Gray, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(filteredCams) { cam ->
+                                Card(
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        selectedEarthCam = cam
+                                        showEarthCamPicker = false
                                     }
-                                    Icon(Icons.Default.ChevronRight, null, tint = Color.Gray)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.Public, null, tint = MaterialTheme.colorScheme.primary)
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(cam.title, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                            Text(cam.location, fontSize = 11.sp, color = Color.Gray)
+                                        }
+                                        Icon(Icons.Default.ChevronRight, null, tint = Color.Gray)
+                                    }
                                 }
                             }
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    HorizontalDivider()
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text("CONNECT DRONE / EXTERNAL IP CAM (RTSP/HTTP)", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = customRtspUrl,
-                            onValueChange = { customRtspUrl = it },
-                            placeholder = { Text("rtsp://192.168.1.1:554/live") },
-                            modifier = Modifier.weight(1f).height(50.dp),
-                            singleLine = true
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(onClick = {
-                            if (customRtspUrl.isNotBlank()) {
-                                selectedEarthCam = EarthCamItem("custom", "Drone Stream", "Local Network", customRtspUrl)
-                                showEarthCamPicker = false
-                            }
-                        }) { Text("Use") }
                     }
                 }
             }
@@ -507,23 +505,12 @@ private fun MediaBroadcastOverlay(
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop
                 )
             }
-            mediaMode == "earthcam" && earthCam != null && earthCam.streamUrl.contains("youtube.com") -> {
-                androidx.compose.ui.viewinterop.AndroidView(
-                    factory = { ctx ->
-                        android.webkit.WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.mediaPlaybackRequiresUserGesture = false
-                            loadUrl(earthCam.streamUrl)
-                        }
-                    },
+            mediaMode == "earthcam" && earthCam != null -> {
+                com.example.mistreal_mini.ui.util.CameraStreamPlayer(
+                    streamUrl = earthCam.streamUrl,
+                    streamType = earthCam.streamType,
                     modifier = Modifier.fillMaxSize()
                 )
-            }
-            mediaMode == "earthcam" && earthCam != null -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Can't play this stream — only YouTube cams are supported today.", color = Color.White)
-                }
             }
             else -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

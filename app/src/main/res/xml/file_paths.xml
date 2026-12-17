@@ -2,4 +2,8 @@
 <paths>
     <cache-path name="my_cache" path="." />
     <external-path name="my_external" path="." />
+    <!-- Durable attachments (AI-generated images, copied user uploads) live
+         here instead of cache-path, which Android can reclaim at any time —
+         see MediaEditorUtil.saveBase64Image / ChatViewModel's upload copy. -->
+    <files-path name="my_files" path="." />
 </paths>

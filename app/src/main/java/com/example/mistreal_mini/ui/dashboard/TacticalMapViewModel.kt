@@ -12,17 +12,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mistreal_mini.data.Resource
+import com.example.mistreal_mini.data.local.PreferenceManager
 import com.example.mistreal_mini.data.local.dao.LocationHistoryDao
+import com.example.mistreal_mini.data.local.dao.NavigationHistoryDao
 import com.example.mistreal_mini.data.local.dao.SavedIntelDao
 import com.example.mistreal_mini.data.local.entity.LocationHistoryEntity
+import com.example.mistreal_mini.data.local.entity.NavigationHistoryEntity
 import com.example.mistreal_mini.data.local.entity.SavedIntelEntity
 import com.example.mistreal_mini.data.model.DiscoveryResult
 import com.example.mistreal_mini.data.api.RemoteBusiness
 import com.example.mistreal_mini.data.repository.AuthRepository
 import com.example.mistreal_mini.data.repository.BusinessRepository
+import com.example.mistreal_mini.data.repository.CloudStorageRepository
 import com.example.mistreal_mini.data.repository.InfoRepository
 import com.example.mistreal_mini.data.repository.TacticalRepository
 import com.example.mistreal_mini.monitor.ResourceMonitor
+import com.example.mistreal_mini.util.DeviceIdProvider
 import com.example.mistreal_mini.util.LocationHelper
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -30,6 +35,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -49,7 +55,11 @@ class TacticalMapViewModel @Inject constructor(
     val locationHelper: LocationHelper,
     val resourceMonitor: ResourceMonitor,
     private val locationHistoryDao: LocationHistoryDao,
-    private val savedIntelDao: SavedIntelDao
+    private val savedIntelDao: SavedIntelDao,
+    private val navigationHistoryDao: NavigationHistoryDao,
+    private val preferenceManager: PreferenceManager,
+    private val deviceIdProvider: DeviceIdProvider,
+    private val cloudStorageRepository: CloudStorageRepository
 ) : ViewModel() {
 
     private val _mapLocation = mutableStateOf<String?>(null)
@@ -108,6 +118,51 @@ class TacticalMapViewModel @Inject constructor(
                 _disasterMarkers.clear()
                 _disasterMarkers.addAll(result.data.orEmpty())
             }
+        }
+    }
+
+    // Anonymous crowd-sourced "it's jammed here" signal -- the backend only
+    // returns an aggregate once 2+ distinct devices report the same cell,
+    // with device identity stripped. Mirrors the disaster-marker pipeline.
+    private val _jamMarkers = mutableStateListOf<com.example.mistreal_mini.data.api.JamMarker>()
+    val jamMarkers: List<com.example.mistreal_mini.data.api.JamMarker> = _jamMarkers
+
+    fun fetchActiveJams() {
+        viewModelScope.launch {
+            val result = infoRepository.getActiveJams()
+            if (result is Resource.Success) {
+                _jamMarkers.clear()
+                _jamMarkers.addAll(result.data.orEmpty())
+            }
+        }
+    }
+
+    // Backend-served so the picker renders whatever the catalog lists
+    // without an app update; a sensible client-side default in case the
+    // fetch fails, so the mode picker is never empty.
+    private val _travelModes = mutableStateListOf(
+        com.example.mistreal_mini.data.api.TravelModeDefinition("driving", "Drive", "driving", "DirectionsCar"),
+        com.example.mistreal_mini.data.api.TravelModeDefinition("walking", "Walk", "foot", "DirectionsWalk"),
+        com.example.mistreal_mini.data.api.TravelModeDefinition("flying", "Fly", null, "Flight")
+    )
+    val travelModes: List<com.example.mistreal_mini.data.api.TravelModeDefinition> = _travelModes
+
+    fun fetchTravelModes() {
+        viewModelScope.launch {
+            val result = infoRepository.getAppConfig()
+            if (result is Resource.Success) {
+                val modes = result.data?.travelModes
+                if (!modes.isNullOrEmpty()) {
+                    _travelModes.clear()
+                    _travelModes.addAll(modes)
+                }
+            }
+        }
+    }
+
+    fun reportJam(lat: Double, lon: Double) {
+        viewModelScope.launch {
+            infoRepository.reportJam(deviceIdProvider.deviceId, lat, lon)
         }
     }
 
@@ -170,6 +225,22 @@ class TacticalMapViewModel @Inject constructor(
             savedIntelDao.getAll(user?.uid ?: "anonymous")
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val navigationHistory = authRepository.userState
+        .flatMapLatest { user ->
+            navigationHistoryDao.getAll(user?.uid ?: "anonymous")
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val mapMeasureUnit = preferenceManager.mapMeasureUnit
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "m")
+
+    val surveyUnit = preferenceManager.surveyUnit
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "m")
+
+    val architectureUnit = preferenceManager.architectureUnit
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "m")
 
     suspend fun searchCity(cityName: String): CitySearchResult = withContext(Dispatchers.IO) {
         _isMapLoading.value = true
@@ -261,6 +332,14 @@ class TacticalMapViewModel @Inject constructor(
         addToIntelLog(IntelLogEntry(entry.cityName.uppercase(), entry.latitude, entry.longitude, "SEARCH", System.currentTimeMillis()))
     }
 
+    fun deleteNavigationHistoryEntry(id: Long) {
+        viewModelScope.launch { navigationHistoryDao.deleteById(id) }
+    }
+
+    fun focusOnNavigationHistoryEntry(entry: NavigationHistoryEntity) {
+        viewPlace(entry.destLat, entry.destLon, entry.destLabel)
+    }
+
     fun saveIntelItem(
         type: String, label: String, lat: Double, lon: Double, bearing: Float, radius: Double? = null,
         groupName: String? = null, thumbnailUri: Uri? = null,
@@ -319,6 +398,50 @@ class TacticalMapViewModel @Inject constructor(
                     thumbnailPath = permanentPath
                 )
             )
+        }
+    }
+
+    /**
+     * A completed or cancelled navigation session -- distinct from
+     * saveIntelItem (user-curated pins/shapes). breadcrumbs is the raw
+     * (lat, lon, timestampMillis) trail collected during tracking.
+     */
+    fun saveNavigationHistory(
+        start: Triple<Double, Double, String>,
+        dest: Triple<Double, Double, String>,
+        distanceMeters: Double,
+        startedAt: Long,
+        endedAt: Long,
+        breadcrumbs: List<Triple<Double, Double, Long>>,
+        outcome: String
+    ) {
+        viewModelScope.launch {
+            val pathJson = if (breadcrumbs.isNotEmpty()) {
+                Gson().toJson(breadcrumbs.map { mapOf("lat" to it.first, "lon" to it.second, "timestamp" to it.third) })
+            } else null
+            navigationHistoryDao.insert(
+                NavigationHistoryEntity(
+                    userId = userId,
+                    startLat = start.first, startLon = start.second, startLabel = start.third,
+                    destLat = dest.first, destLon = dest.second, destLabel = dest.third,
+                    startedAt = startedAt,
+                    endedAt = endedAt,
+                    durationSeconds = (endedAt - startedAt) / 1000,
+                    distanceMeters = distanceMeters,
+                    pathJson = pathJson,
+                    outcome = outcome
+                )
+            )
+            // Personal-cloud backup, sync-as-you-go -- deliberately NOT
+            // routed through the media pipeline's Firebase fallback (see
+            // cloudStorageRoutes.ts's backup-json comment); if there's no
+            // active personal-cloud account this just errors out silently,
+            // which is correct for a toggle whose whole point is "without
+            // populating backend DB."
+            if (preferenceManager.isByokCloudBackupEnabled.first()) {
+                val trips = navigationHistoryDao.getAll(userId).first()
+                cloudStorageRepository.backupJson("/mistreal-backup/navigation_history.json", trips)
+            }
         }
     }
 
@@ -469,7 +592,13 @@ class TacticalMapViewModel @Inject constructor(
         val entry = IntelLogEntry(fullLabel, address.latitude, address.longitude, "SEARCH", System.currentTimeMillis())
         tacticalRepository.setSearchMarker(entry)
         addToIntelLog(entry)
-        tacticalRepository.clearAmbiguousLocations()
+        // Was calling a dead no-op on tacticalRepository instead of clearing
+        // this ViewModel's own _ambiguousLocations — the dialog's visibility
+        // guard reads that list, so it never actually closed. Also missing
+        // the teleport request confirmAmbiguousLocation() already does
+        // correctly, so the map camera never recentered either.
+        _ambiguousLocations.clear()
+        _teleportRequest.value = Triple(address.latitude, address.longitude, 15)
     }
 
     fun setTacticalCircle(lat: Double, lon: Double, radius: Double) {

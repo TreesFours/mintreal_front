@@ -40,6 +40,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import android.content.Intent
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,10 +65,18 @@ fun DashboardScreen(
     onOpenChat: () -> Unit = {},
     onOpenLibrarySearch: () -> Unit = {},
     onOpenBrowser: (String) -> Unit = {},
+    // World Cams already has a real entry point on the bottom bar's REELS
+    // tab (tab index 2, see bottomBar below) — this top-bar slot was a
+    // redundant second door to the exact same dialog, repurposed as a
+    // blank/generic browser launch instead (Routes.browser() with no url ->
+    // defaults to a Google search/address bar, same as BrowserScreen's own
+    // empty-input fallback).
+    onOpenBlankBrowser: () -> Unit = {},
     onOpenPlayer: () -> Unit = {},
     onOpenSettings: (section: String?) -> Unit = {},
     onOpenSkyMeasure: (bodyId: String?, bodyName: String?) -> Unit = { _, _ -> },
     onOpenNeeds: () -> Unit = {},
+    onOpenVideoEditor: () -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
     feedViewModel: FeedViewModel = hiltViewModel(),
     mapViewModel: TacticalMapViewModel = hiltViewModel(),
@@ -132,6 +142,17 @@ fun DashboardScreen(
         chatViewModel.fetchAvailablePlatforms()
     }
 
+    // Was fetched exactly once, in the effect above -- could sit stale
+    // (including the precipitation ETA) for the entire time the user
+    // stayed on the Dashboard. Real weather/forecast data doesn't change
+    // fast enough to need more than this.
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(15 * 60 * 1000L)
+            viewModel.refreshWeather()
+        }
+    }
+
     LaunchedEffect(Unit) {
         feedViewModel.errorEvents.collect { message ->
             snackbarHostState.showSnackbar(message, withDismissAction = true)
@@ -193,8 +214,8 @@ fun DashboardScreen(
                     IconButton(onClick = onHealthClick) {
                         Icon(Icons.Default.Favorite, "Health Tools", tint = Color(0xFFE53935))
                     }
-                    IconButton(onClick = { showLiveCamerasDialog = true }) {
-                        Icon(Icons.Default.Public, "World Cams", tint = MaterialTheme.colorScheme.primary)
+                    IconButton(onClick = onOpenBlankBrowser) {
+                        Icon(Icons.Default.Public, "Open Browser", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = onMyProfileClick) {
                         Icon(Icons.Default.Person, "My Profile")
@@ -307,7 +328,8 @@ fun DashboardScreen(
                         onOrbitalClick = { showFullSolarSystem = true },
                         onSearchLibraryClick = onOpenLibrarySearch,
                         onOpenBrowser = onOpenBrowser,
-                        onOpenPlayer = onOpenPlayer
+                        onOpenPlayer = onOpenPlayer,
+                        onOpenVideoEditor = onOpenVideoEditor
                     )
                     selectedTab == 1 -> InteractiveMapView(
                         location = weather?.location ?: "Sector Unknown",
@@ -407,7 +429,8 @@ fun DashboardScreen(
                         insightContext = it
                         showInsightPopup = true
                     },
-                    onOpenSkyMeasure = onOpenSkyMeasure
+                    onOpenSkyMeasure = onOpenSkyMeasure,
+                    onOpenBrowser = onOpenBrowser
                 )
             }
         }

@@ -44,7 +44,7 @@ fun OnboardingScreen(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Let's set up your Face Guard to keep your social data secure.",
+            text = "Secure your account with your fingerprint, face unlock, or device PIN.",
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.outline
         )
@@ -71,7 +71,7 @@ fun OnboardingScreen(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium
         ) {
-            Text("Register My Face")
+            Text("Secure My Account")
         }
 
         Spacer(modifier = Modifier.height(8.dp))

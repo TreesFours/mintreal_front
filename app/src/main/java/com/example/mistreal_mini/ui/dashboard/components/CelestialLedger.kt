@@ -17,10 +17,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.browser.customtabs.CustomTabsIntent
 import com.example.mistreal_mini.ui.chat.ChatViewModel
 import com.example.mistreal_mini.ui.dashboard.CelestialObject
 import com.example.mistreal_mini.util.DirectionUtils
@@ -48,7 +46,11 @@ fun CelestialLedger(
     chatViewModel: ChatViewModel,
     onAskAi: (String) -> Unit,
     deviceBearing: Float? = null,
-    onOpenSkyMeasure: (bodyId: String?, bodyName: String?) -> Unit = { _, _ -> }
+    onOpenSkyMeasure: (bodyId: String?, bodyName: String?) -> Unit = { _, _ -> },
+    // Was a Chrome Custom Tab -- the one remaining place in the app that
+    // didn't use the shared in-app browser (BrowserScreen.kt's own doc
+    // comment already says Custom Tabs was the old pattern being replaced).
+    onOpenBrowser: (String) -> Unit = {}
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -90,7 +92,8 @@ fun CelestialLedger(
                             val prompt = "ORBITAL_INTERROGATION: Provide a tactical summary for ${obj.name}. Status: ${obj.status}, Earth Dist: ${obj.distEarth}, Sky Position: ${obj.relativeToMoon}. Mention any notable physical data: ${obj.description}"
                             onAskAi(prompt)
                         },
-                        onMeasure = { onOpenSkyMeasure(obj.id, obj.name) }
+                        onMeasure = { onOpenSkyMeasure(obj.id, obj.name) },
+                        onOpenBrowser = onOpenBrowser
                     )
                 }
             }
@@ -130,7 +133,8 @@ fun CelestialObjectCard(
     obj: CelestialObject,
     onAskAi: () -> Unit,
     deviceBearing: Float? = null,
-    onMeasure: () -> Unit = {}
+    onMeasure: () -> Unit = {},
+    onOpenBrowser: (String) -> Unit = {}
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -290,13 +294,9 @@ fun CelestialObjectCard(
                     }
 
                     CELESTIAL_LEARN_MORE_URL[obj.id]?.let { url ->
-                        val context = LocalContext.current
                         Spacer(modifier = Modifier.height(12.dp))
                         TextButton(
-                            onClick = {
-                                CustomTabsIntent.Builder().build()
-                                    .launchUrl(context, android.net.Uri.parse(url))
-                            },
+                            onClick = { onOpenBrowser(url) },
                             contentPadding = PaddingValues(0.dp)
                         ) {
                             Icon(Icons.Default.Public, null, modifier = Modifier.size(16.dp))

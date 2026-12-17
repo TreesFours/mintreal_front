@@ -59,4 +59,10 @@ class CloudStorageRepository @Inject constructor(
         if (response.success) Resource.Success(response.files ?: emptyList())
         else Resource.Error(response.error ?: "Failed to list files")
     }
+
+    suspend fun backupJson(path: String, data: Any): Resource<String> = safeApiCall("Failed to back up data") {
+        val response = api.backupJson(com.example.mistreal_mini.data.api.BackupJsonRequest(deviceId, path, data))
+        if (response.success) Resource.Success(response.url ?: "")
+        else Resource.Error(response.error ?: "Failed to back up data")
+    }
 }

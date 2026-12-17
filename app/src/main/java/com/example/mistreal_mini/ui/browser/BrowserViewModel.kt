@@ -14,7 +14,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import javax.inject.Inject
+
+data class BrowserHistoryEntry(val url: String, val title: String, val timestamp: Long)
+data class BrowserShortcut(val name: String, val url: String)
+
+private const val MAX_HISTORY_ENTRIES = 200
 
 @HiltViewModel
 class BrowserViewModel @Inject constructor(
@@ -63,5 +70,85 @@ class BrowserViewModel @Inject constructor(
         if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             ProxyController.getInstance().clearProxyOverride({ command -> command.run() }, {})
         }
+    }
+
+    val saveHistoryEnabled: StateFlow<Boolean> = run {
+        val flow = MutableStateFlow(false)
+        viewModelScope.launch { preferenceManager.browserSaveHistory.collect { flow.value = it } }
+        flow.asStateFlow()
+    }
+
+    private val _history = MutableStateFlow<List<BrowserHistoryEntry>>(emptyList())
+    val history: StateFlow<List<BrowserHistoryEntry>> = _history.asStateFlow()
+
+    private val _shortcuts = MutableStateFlow<List<BrowserShortcut>>(emptyList())
+    val shortcuts: StateFlow<List<BrowserShortcut>> = _shortcuts.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _history.value = parseHistory(preferenceManager.browserHistoryJson.first())
+            _shortcuts.value = parseShortcuts(preferenceManager.browserShortcutsJson.first())
+        }
+    }
+
+    /** No-op when the user hasn't opted into saving history — checked here, not just at the call site, so every entry point stays honest about the setting. */
+    fun recordVisit(url: String, title: String) {
+        if (url.isBlank() || !url.startsWith("http")) return
+        viewModelScope.launch {
+            if (!preferenceManager.browserSaveHistory.first()) return@launch
+            val updated = (listOf(BrowserHistoryEntry(url, title, System.currentTimeMillis())) + _history.value)
+                .distinctBy { it.url }
+                .take(MAX_HISTORY_ENTRIES)
+            _history.value = updated
+            preferenceManager.setBrowserHistoryJson(serializeHistory(updated))
+        }
+    }
+
+    fun clearHistory() {
+        _history.value = emptyList()
+        viewModelScope.launch { preferenceManager.setBrowserHistoryJson("[]") }
+    }
+
+    fun addShortcut(name: String, url: String) {
+        if (name.isBlank() || url.isBlank()) return
+        val updated = _shortcuts.value + BrowserShortcut(name, url)
+        _shortcuts.value = updated
+        viewModelScope.launch { preferenceManager.setBrowserShortcutsJson(serializeShortcuts(updated)) }
+    }
+
+    fun removeShortcut(url: String) {
+        val updated = _shortcuts.value.filterNot { it.url == url }
+        _shortcuts.value = updated
+        viewModelScope.launch { preferenceManager.setBrowserShortcutsJson(serializeShortcuts(updated)) }
+    }
+
+    private fun parseHistory(json: String): List<BrowserHistoryEntry> = try {
+        val arr = JSONArray(json)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            BrowserHistoryEntry(o.getString("url"), o.optString("title", o.getString("url")), o.getLong("timestamp"))
+        }
+    } catch (e: Exception) { emptyList() }
+
+    private fun serializeHistory(entries: List<BrowserHistoryEntry>): String {
+        val arr = JSONArray()
+        entries.forEach { e ->
+            arr.put(JSONObject().apply { put("url", e.url); put("title", e.title); put("timestamp", e.timestamp) })
+        }
+        return arr.toString()
+    }
+
+    private fun parseShortcuts(json: String): List<BrowserShortcut> = try {
+        val arr = JSONArray(json)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            BrowserShortcut(o.getString("name"), o.getString("url"))
+        }
+    } catch (e: Exception) { emptyList() }
+
+    private fun serializeShortcuts(entries: List<BrowserShortcut>): String {
+        val arr = JSONArray()
+        entries.forEach { e -> arr.put(JSONObject().apply { put("name", e.name); put("url", e.url) }) }
+        return arr.toString()
     }
 }

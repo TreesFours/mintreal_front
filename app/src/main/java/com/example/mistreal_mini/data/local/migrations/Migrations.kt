@@ -51,3 +51,20 @@ val MIGRATION_20_21 = object : Migration(20, 21) {
         db.execSQL("ALTER TABLE chats ADD COLUMN attachmentPathsJson TEXT")
     }
 }
+
+// New table only (no existing data touched) -- same shape as MIGRATION_18_19's
+// delayed_trends addition. Written explicitly rather than relying on
+// destructive fallback, same reasoning as every other bump here.
+val MIGRATION_22_23 = object : Migration(22, 23) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS navigation_history (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "userId TEXT NOT NULL, " +
+                "startLat REAL NOT NULL, startLon REAL NOT NULL, startLabel TEXT NOT NULL, " +
+                "destLat REAL NOT NULL, destLon REAL NOT NULL, destLabel TEXT NOT NULL, " +
+                "startedAt INTEGER NOT NULL, endedAt INTEGER NOT NULL, durationSeconds INTEGER NOT NULL, " +
+                "distanceMeters REAL NOT NULL, pathJson TEXT, outcome TEXT NOT NULL, timestamp INTEGER NOT NULL)"
+        )
+    }
+}

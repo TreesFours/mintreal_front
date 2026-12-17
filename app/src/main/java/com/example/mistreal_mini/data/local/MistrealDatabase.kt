@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import com.example.mistreal_mini.data.local.dao.ChatDao
 import com.example.mistreal_mini.data.local.dao.LocationHistoryDao
+import com.example.mistreal_mini.data.local.dao.NavigationHistoryDao
 import com.example.mistreal_mini.data.local.dao.SavedIntelDao
 import com.example.mistreal_mini.data.local.dao.SocialContactDao
 import com.example.mistreal_mini.data.local.dao.SocialPostDao
@@ -32,14 +33,16 @@ import com.example.mistreal_mini.data.local.entity.*
         VerifiedFaceEntity::class,
         PinnedGameEntity::class,
         DelayedTrendEntity::class,
-        SkinPhotoEntity::class
+        SkinPhotoEntity::class,
+        NavigationHistoryEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = false
 )
 abstract class MistrealDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao
     abstract fun locationHistoryDao(): LocationHistoryDao
+    abstract fun navigationHistoryDao(): NavigationHistoryDao
     abstract fun savedIntelDao(): SavedIntelDao
     abstract fun socialContactDao(): SocialContactDao
     abstract fun socialPostDao(): SocialPostDao

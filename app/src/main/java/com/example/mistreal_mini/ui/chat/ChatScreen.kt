@@ -74,12 +74,30 @@ fun ChatScreen(
     onOpenGames: () -> Unit = {},
     onOpenMarket: () -> Unit = {},
     onOpenReels: () -> Unit = {},
-    onOpenWatchHub: () -> Unit = {}
+    onOpenWatchHub: () -> Unit = {},
+    onOpenBrowser: (String) -> Unit = {}
 ) {
     LaunchedEffect(initialProviderOverride) {
         initialProviderOverride?.let { viewModel.setProvider(it) }
     }
     val context = LocalContext.current
+    // Requests the actual screen-capture grant before starting
+    // ScreenRecordService — previously the service was started directly
+    // with no MediaProjection result data at all, which (once the service
+    // is correctly registered) would still fail since it has nothing to
+    // record with.
+    val screenRecordLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            viewModel.startScreenRecord()
+            val recordIntent = Intent(context, com.example.mistreal_mini.service.recording.ScreenRecordService::class.java).apply {
+                action = "START"
+                putExtra(com.example.mistreal_mini.service.recording.ScreenRecordService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(com.example.mistreal_mini.service.recording.ScreenRecordService.EXTRA_RESULT_DATA, data)
+            }
+            context.startForegroundService(recordIntent)
+        }
+    }
     val sfx = com.example.mistreal_mini.ui.util.LocalSfxHapticPlayer.current
     val coroutineScope = rememberCoroutineScope()
     var textState by rememberSaveable { mutableStateOf("") }
@@ -452,11 +470,8 @@ fun ChatScreen(
                         }
                     },
                     onScreenRecordClick = {
-                        viewModel.startScreenRecord()
-                        val recordIntent = Intent(context, com.example.mistreal_mini.service.recording.ScreenRecordService::class.java).apply {
-                            action = "START"
-                        }
-                        context.startForegroundService(recordIntent)
+                        val manager = context.getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                        screenRecordLauncher.launch(manager.createScreenCaptureIntent())
                     },
                     onCameraClick = { captureImage() },
                     onVideoClick = { captureVideo() },
@@ -608,7 +623,8 @@ fun ChatScreen(
                             // thread) — this branch only ever renders when
                             // isSocialChat is true, so it's unconditional here.
                             onReplyClick = { viewModel.setReplyingTo(it) },
-                            repliedToPreview = msg.replyToId?.let { id -> messages.find { it.id == id }?.content?.take(80) }
+                            repliedToPreview = msg.replyToId?.let { id -> messages.find { it.id == id }?.content?.take(80) },
+                            onOpenBrowser = onOpenBrowser
                         )
                     }
                 } else {
@@ -644,7 +660,8 @@ fun ChatScreen(
                                 snackbarHostState = snackbarHostState,
                                 coroutineScope = coroutineScope,
                                 targetLang = viewModel.defaultTranslationLang.value,
-                                onAttachmentClick = { uri, isVideo -> viewModel.openAttachmentEditor(uri, isVideo) }
+                                onAttachmentClick = { uri, isVideo -> viewModel.openAttachmentEditor(uri, isVideo) },
+                                onOpenBrowser = onOpenBrowser
                             )
                         }
                     }
@@ -900,9 +917,22 @@ fun ChatScreen(
                 Box(modifier = Modifier.fillMaxSize().padding(top = 100.dp), contentAlignment = Alignment.TopCenter) {
                     ScreenRecordingOverlay(
                         isPaused = viewModel.isRecordingPaused.value,
-                        onPause = { viewModel.pauseScreenRecord() },
-                        onResume = { viewModel.resumeScreenRecord() },
-                        onStop = { viewModel.stopScreenRecord() }
+                        // ScreenRecordingController only ever flipped local
+                        // UI state — the real service never received these
+                        // commands, so pausing/stopping here previously did
+                        // nothing to the actual recording underneath.
+                        onPause = {
+                            viewModel.pauseScreenRecord()
+                            context.startService(Intent(context, com.example.mistreal_mini.service.recording.ScreenRecordService::class.java).apply { action = "PAUSE" })
+                        },
+                        onResume = {
+                            viewModel.resumeScreenRecord()
+                            context.startService(Intent(context, com.example.mistreal_mini.service.recording.ScreenRecordService::class.java).apply { action = "RESUME" })
+                        },
+                        onStop = {
+                            viewModel.stopScreenRecord()
+                            context.startService(Intent(context, com.example.mistreal_mini.service.recording.ScreenRecordService::class.java).apply { action = "STOP" })
+                        }
                     )
                 }
             }

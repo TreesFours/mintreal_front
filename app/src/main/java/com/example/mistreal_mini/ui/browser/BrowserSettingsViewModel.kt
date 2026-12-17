@@ -29,4 +29,11 @@ class BrowserSettingsViewModel @Inject constructor(
             preferenceManager.setBrowserProxy(type, host, port)
         }
     }
+
+    val saveHistoryEnabled = preferenceManager.browserSaveHistory
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setSaveHistory(enabled: Boolean) {
+        viewModelScope.launch { preferenceManager.setBrowserSaveHistory(enabled) }
+    }
 }

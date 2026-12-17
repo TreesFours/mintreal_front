@@ -343,6 +343,15 @@ interface InfoApiService {
     // (previously only bundled inside the much larger /api/intel/feed).
     @GET("api/disasters/active")
     suspend fun getActiveDisasters(): ActiveDisastersResponse
+
+    // Anonymous crowd-sourced "it's jammed here" reports -- the backend only
+    // ever returns an aggregate once 2+ distinct devices report the same
+    // ~150m cell, with reporterDeviceId stripped.
+    @POST("api/jams/report")
+    suspend fun reportJam(@Body request: JamReportRequest): JamReportResponse
+
+    @GET("api/jams/active")
+    suspend fun getActiveJams(): ActiveJamsResponse
 }
 
 data class YoutubeUploadResponse(
@@ -381,6 +390,33 @@ data class DisasterMarker(
 data class ActiveDisastersResponse(
     val success: Boolean,
     val disasters: List<DisasterMarker> = emptyList(),
+    val error: String? = null
+)
+
+data class JamReportRequest(
+    val deviceId: String,
+    val latitude: Double,
+    val longitude: Double
+)
+
+data class JamReportResponse(
+    val success: Boolean,
+    val error: String? = null
+)
+
+// Mirrors backend/src/routes/jamRoutes.ts's GET /active aggregate shape --
+// an anonymized cluster of 2+ distinct device reports, never the raw reports.
+data class JamMarker(
+    val cellKey: String,
+    val latitude: Double,
+    val longitude: Double,
+    val reportCount: Int,
+    val firstReportedAt: String
+)
+
+data class ActiveJamsResponse(
+    val success: Boolean,
+    val jams: List<JamMarker> = emptyList(),
     val error: String? = null
 )
 
@@ -465,6 +501,10 @@ data class GameSummary(
     val description: String? = null,
     val thumbnailUrl: String? = null,
     val category: String? = null,
+    // 'native' routes to a real Kotlin screen instead of GamePlayScreen's
+    // WebView — see MainActivity's onPlayGame branch. null/"external"/
+    // "hosted" all mean "open playUrl in the WebView" as before.
+    val sourceType: String? = null,
     val playUrl: String
 )
 
@@ -565,7 +605,13 @@ data class NovelSearchResult(
     val catalogUrl: String
 )
 
-data class NovelReadUrlResponse(val url: String)
+// pdfUrl/pdfSizeBytes are only ever non-null when the backend actually
+// confirmed (via Archive.org's metadata API, not assumed) that this specific
+// item is NOT under Controlled Digital Lending -- most OpenLibrary-linked
+// scans are, and 401 without a real borrow session despite a PDF being
+// LISTED in their file index. Null here means "no real download exists,"
+// not "the backend didn't check."
+data class NovelReadUrlResponse(val url: String, val pdfUrl: String? = null, val pdfSizeBytes: Long? = null)
 
 data class BusinessSearchResponse(
     val success: Boolean,
@@ -588,6 +634,9 @@ data class CreateAdvertRequest(
     val title: String,
     val description: String? = null,
     val price: String? = null,
+    // Optional "was" price — only set if the seller actually enters one;
+    // null means no discount is claimed, never a fabricated markdown.
+    val originalPrice: String? = null,
     val category: String,
     val imageUrl: String? = null,
     // Same base64-upload shape as UploadOwnerPhotoRequest — no image picker
@@ -610,6 +659,7 @@ data class RemoteAdvert(
     val title: String,
     val description: String? = null,
     val price: String? = null,
+    val originalPrice: String? = null,
     val category: String,
     val imageUrl: String? = null,
     val createdAt: String,
@@ -625,6 +675,7 @@ data class FlashAdvert(
     val businessId: String,
     val title: String,
     val price: String? = null,
+    val originalPrice: String? = null,
     val imageUrl: String? = null,
     val ownerName: String? = null,
     val ownerDeviceId: String? = null
@@ -817,6 +868,10 @@ data class FireEmergencyAlertRequest(
     val longitude: Double,
     val distressSignature: String,
     val triggerType: String = "manual", // "manual" | "meetup_panic"
+    // Set only for triggerType="meetup_panic" — lets the backend's silent-
+    // meetup sweep recognize this alert already covers that meetup via an
+    // exact id match, instead of a fragile substring match on prose.
+    val meetupId: Int? = null,
     val sosAudioBase64: String? = null,
     val sosAudioMimeType: String? = null,
     val sosImageBase64: String? = null,
@@ -1074,7 +1129,18 @@ data class AppConfigResponse(
     val freePlatformLimit: Int,
     // Nullable: Gson bypasses the constructor on deserialization, so a
     // missing JSON field lands as null regardless of the Kotlin default.
-    val addons: List<AddonDefinition>? = null
+    val addons: List<AddonDefinition>? = null,
+    val travelModes: List<TravelModeDefinition>? = null
+)
+
+// Mirrors backend/src/services/travelModeCatalog.ts's TravelModeDefinition
+// exactly -- served from /api/config so the mode picker renders whatever
+// the backend lists instead of a hardcoded set.
+data class TravelModeDefinition(
+    val id: String,
+    val label: String,
+    val osrmProfile: String? = null,
+    val iconName: String
 )
 
 data class PaymentVerifyRequest(
@@ -1104,7 +1170,9 @@ data class UserSettingsRequest(
     val aiAudience: String?,
     val autoReplyDelay: Int?,
     val guardianEnabled: Boolean? = null,
-    val aiAutoSendEnabled: Boolean? = null
+    val aiAutoSendEnabled: Boolean? = null,
+    val occupation: String? = null,
+    val locationTown: String? = null
 )
 
 data class UserSettingsResponse(
@@ -1113,7 +1181,9 @@ data class UserSettingsResponse(
     val aiPersona: String? = null,
     val autoReplyDelay: Int? = null,
     val guardianEnabled: Boolean? = null,
-    val aiAutoSendEnabled: Boolean? = null
+    val aiAutoSendEnabled: Boolean? = null,
+    val occupation: String? = null,
+    val locationTown: String? = null
 )
 
 data class WeatherResponse(

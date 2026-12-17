@@ -12,6 +12,7 @@ import com.example.mistreal_mini.data.api.ReviewThreadMessage
 import com.example.mistreal_mini.data.api.ReviewThreadParticipant
 import com.example.mistreal_mini.data.api.SocialStat
 import com.example.mistreal_mini.data.repository.BusinessRepository
+import com.example.mistreal_mini.data.repository.InfoRepository
 import com.example.mistreal_mini.data.repository.ReviewRepository
 import com.example.mistreal_mini.util.VoiceRecorder
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,10 +31,54 @@ import javax.inject.Inject
 class ReviewViewModel @Inject constructor(
     private val repository: ReviewRepository,
     private val businessRepository: BusinessRepository,
-    private val voiceRecorder: VoiceRecorder
+    private val voiceRecorder: VoiceRecorder,
+    private val infoRepository: InfoRepository
 ) : ViewModel() {
 
     val myDeviceId: String get() = repository.myDeviceId()
+
+    // Real occupation/location for the owner's own profile — previously
+    // local-only `remember` state on the screen that never persisted
+    // anywhere. GET/POST api/user/settings is Firebase-identity-scoped
+    // (always the caller's own account), so this only ever applies to the
+    // signed-in device's own profile, never someone else's.
+    private val _occupation = MutableStateFlow<String?>(null)
+    val occupation: StateFlow<String?> = _occupation.asStateFlow()
+
+    private val _locationTown = MutableStateFlow<String?>(null)
+    val locationTown: StateFlow<String?> = _locationTown.asStateFlow()
+
+    fun loadMyProfileDetails(deviceId: String) {
+        viewModelScope.launch {
+            when (val result = infoRepository.getUserSettings(deviceId)) {
+                is Resource.Success -> {
+                    _occupation.value = result.data?.occupation
+                    _locationTown.value = result.data?.locationTown
+                }
+                else -> {} // Opportunistic — leaves fields blank rather than surfacing an error.
+            }
+        }
+    }
+
+    fun saveMyProfileDetails(deviceId: String, occupation: String, locationTown: String) {
+        viewModelScope.launch {
+            val result = infoRepository.updateUserSettings(
+                deviceId = deviceId,
+                userName = null,
+                aiPersona = null,
+                aiAudience = null,
+                autoReplyDelay = null,
+                occupation = occupation,
+                locationTown = locationTown
+            )
+            if (result is Resource.Success) {
+                _occupation.value = occupation
+                _locationTown.value = locationTown
+            } else {
+                _errorEvent.emit((result as? Resource.Error)?.message ?: "Failed to save profile details")
+            }
+        }
+    }
 
     // Backs OwnerProfileScreen's "WATCH LIVE BROADCAST" button -- null means
     // either not checked yet or genuinely not live right now, not an error.

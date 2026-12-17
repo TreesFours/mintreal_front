@@ -114,7 +114,8 @@ fun IntelligenceFeedView(
     onOrbitalClick: () -> Unit,
     onSearchLibraryClick: () -> Unit = {},
     onOpenBrowser: (String) -> Unit = {},
-    onOpenPlayer: () -> Unit = {}
+    onOpenPlayer: () -> Unit = {},
+    onOpenVideoEditor: () -> Unit = {}
 ) {
     var showIntelPopup by remember { mutableStateOf<Article?>(null) }
 
@@ -153,6 +154,9 @@ fun IntelligenceFeedView(
 
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = onOpenVideoEditor) {
+                    Icon(Icons.Default.VideoLibrary, contentDescription = "Video editor")
+                }
                 IconButton(onClick = onOpenPlayer) {
                     Icon(Icons.Default.PlayCircle, contentDescription = "Open player")
                 }
@@ -519,8 +523,7 @@ fun WeatherDetailPopup(
                             Text("${item.time}: ${item.temp} / ${item.condition}", style = MaterialTheme.typography.bodySmall)
                         }
                     } else {
-                        Text("Day 1: 29°C / Clear Sky", style = MaterialTheme.typography.bodySmall)
-                        Text("Day 2: 27°C / Partial Cloud", style = MaterialTheme.typography.bodySmall)
+                        Text("Extended forecast unavailable.", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
                     }
                 }
             }

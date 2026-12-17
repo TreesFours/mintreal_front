@@ -12,7 +12,10 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
+import com.example.mistreal_mini.util.ar.FaceWarpCameraEffect
+import com.example.mistreal_mini.util.ar.FaceWarpSurfaceProcessor
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.Quality
@@ -172,6 +175,17 @@ fun ArFilterCameraScreen(
 
     val previewView = remember { PreviewView(context) }
     val preview = remember { Preview.Builder().build() }
+    // Live GPU pixel warp (bulge-eyes) sitting inside Preview's own GPU
+    // pipeline -- see FaceWarpSurfaceProcessor's own doc comment for why
+    // this exists as a separate attachment point from the sticker overlay
+    // system. Off by default (warpStrength starts at 0, a true passthrough)
+    // until explicitly turned on below.
+    val faceWarpProcessor = remember { FaceWarpSurfaceProcessor() }
+    // null = off. Positive strength = bulge ("Big Eyes"), negative = pinch
+    // ("Small Eyes") -- same shader/processor either way, see
+    // FaceWarpSurfaceProcessor.setWarpStrength's own doc comment.
+    var faceWarpMode by remember { mutableStateOf<Boolean?>(null) } // true=big, false=small, null=off
+    DisposableEffect(Unit) { onDispose { faceWarpProcessor.release() } }
     val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
     val imageAnalysis = remember {
         ImageAnalysis.Builder()
@@ -207,16 +221,57 @@ fun ArFilterCameraScreen(
         val selector = if (isFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         try {
             cameraProvider.unbindAll()
-            cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, imageAnalysis, imageCapture, videoCapture)
+            // UseCaseGroup + addEffect, not the old flat vararg bind -- the
+            // effect attaches only to PREVIEW (FaceWarpCameraEffect.PREVIEW),
+            // leaving imageAnalysis's own frames unwarped so the face
+            // tracker it feeds keeps detecting real, undistorted landmark
+            // positions.
+            val group = UseCaseGroup.Builder()
+                .addUseCase(preview)
+                .addUseCase(imageAnalysis)
+                .addUseCase(imageCapture)
+                .addUseCase(videoCapture)
+                .addEffect(FaceWarpCameraEffect(faceWarpProcessor, executor))
+                .build()
+            cameraProvider.bindToLifecycle(lifecycleOwner, selector, group)
         } catch (e: Exception) {
-            Timber.e(e, "Failed to bind AR camera with live face tracking + video; retrying without face tracking")
+            Timber.e(e, "Failed to bind AR camera with the GPU warp effect; retrying without it")
             try {
                 cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture, videoCapture)
+                cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, imageAnalysis, imageCapture, videoCapture)
             } catch (e2: Exception) {
-                Timber.e(e2, "Failed to bind AR camera even without face tracking")
+                Timber.e(e2, "Failed to bind AR camera with live face tracking + video; retrying without face tracking")
+                try {
+                    cameraProvider.unbindAll()
+                    cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture, videoCapture)
+                } catch (e3: Exception) {
+                    Timber.e(e3, "Failed to bind AR camera even without face tracking")
+                }
             }
         }
+    }
+
+    // Normalizes FaceTrackResult's image-pixel eye coordinates (relative to
+    // imageWidth/imageHeight) into the [0,1] texture-space the shader
+    // expects, pushed into the processor every time tracking updates.
+    LaunchedEffect(faceTrack) {
+        val track = faceTrack
+        if (track?.leftEye != null && track.rightEye != null && track.imageWidth > 0 && track.imageHeight > 0) {
+            faceWarpProcessor.updateEyePositions(
+                track.leftEye.x / track.imageWidth, track.leftEye.y / track.imageHeight,
+                track.rightEye.x / track.imageWidth, track.rightEye.y / track.imageHeight
+            )
+        }
+    }
+
+    LaunchedEffect(faceWarpMode) {
+        faceWarpProcessor.setWarpStrength(
+            when (faceWarpMode) {
+                true -> 1f
+                false -> -1f
+                null -> 0f
+            }
+        )
     }
 
     fun startVideoRecording() {
@@ -522,6 +577,31 @@ fun ArFilterCameraScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                 )
+            }
+
+            // First real GPU-warp filter (see FaceWarpSurfaceProcessor) —
+            // deliberately a separate toggle from the sticker row below,
+            // not another catalog entry: it's a genuinely different
+            // rendering path (live pixel warp vs. anchored overlay), not
+            // another item of the same kind.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 16.dp)
+            ) {
+                listOf(true to "👁️ Big Eyes (Live)", false to "🔍 Small Eyes (Live)").forEach { (mode, label) ->
+                    val isSelected = faceWarpMode == mode
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (isSelected) Color.Cyan.copy(alpha = 0.3f) else Color.DarkGray.copy(alpha = 0.5f))
+                            .border(1.dp, if (isSelected) Color.Cyan else Color.Transparent, RoundedCornerShape(20.dp))
+                            .clickable { sfx?.playToggle(); faceWarpMode = if (isSelected) null else mode }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
 
             LazyRow(

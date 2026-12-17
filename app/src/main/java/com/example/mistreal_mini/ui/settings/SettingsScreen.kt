@@ -1289,6 +1289,49 @@ fun SettingsScreen(
                         }
                     }
 
+                    // --- MAP / SURVEY / ARCHITECTURE UNITS ---
+                    // Same unit-preference shape as Sky Measure above,
+                    // repeated per tool rather than one shared setting --
+                    // each of these tools shows its own distance figures
+                    // (map measure tool, land survey, building architecture)
+                    // and a surveyor working in feet might still want an
+                    // architecture plan in meters, so they're independent.
+                    SettingsSection(title = "MAP MEASURE UNIT", icon = Icons.Default.Straighten) {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            listOf("m" to "Meters", "ft" to "Feet", "mi" to "Miles", "km" to "Km").forEachIndexed { index, (value, label) ->
+                                SegmentedButton(
+                                    selected = viewModel.mapMeasureUnit.value == value,
+                                    onClick = { viewModel.setMapMeasureUnit(value) },
+                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 4)
+                                ) { Text(label) }
+                            }
+                        }
+                    }
+
+                    SettingsSection(title = "SURVEY UNIT", icon = Icons.Default.Straighten) {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            listOf("m" to "Meters", "ft" to "Feet", "mi" to "Miles", "km" to "Km").forEachIndexed { index, (value, label) ->
+                                SegmentedButton(
+                                    selected = viewModel.surveyUnit.value == value,
+                                    onClick = { viewModel.setSurveyUnit(value) },
+                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 4)
+                                ) { Text(label) }
+                            }
+                        }
+                    }
+
+                    SettingsSection(title = "ARCHITECTURE UNIT", icon = Icons.Default.Straighten) {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            listOf("m" to "Meters", "ft" to "Feet", "mi" to "Miles", "km" to "Km").forEachIndexed { index, (value, label) ->
+                                SegmentedButton(
+                                    selected = viewModel.architectureUnit.value == value,
+                                    onClick = { viewModel.setArchitectureUnit(value) },
+                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 4)
+                                ) { Text(label) }
+                            }
+                        }
+                    }
+
                     // --- SECTION 4c: COMMUNITY FEED ---
                     // Off by default; the viewer opts into specific platforms to
                     // see other app users' shared posts.

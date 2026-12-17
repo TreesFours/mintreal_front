@@ -1,6 +1,5 @@
 package com.example.mistreal_mini.ui.watch
 
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -28,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.mistreal_mini.data.webrtc.nearbyRuntimePermissions
+import com.example.mistreal_mini.ui.components.MediaTransferAnimation
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoFrame
@@ -49,7 +49,6 @@ fun WatchViewerScreen(
     initialSessionId: String? = null,
     viewModel: WatchViewerViewModel = hiltViewModel()
 ) {
-    val context = LocalContext.current
     var sessionIdInput by remember { mutableStateOf(initialSessionId.orEmpty()) }
     var isPaused by remember { mutableStateOf(false) }
     var isDirectoryMode by remember { mutableStateOf(false) } // Data Saver Directory List Mode
@@ -59,13 +58,10 @@ fun WatchViewerScreen(
     val saveState by viewModel.saveState
     val isBrowsingNearby by viewModel.isBrowsingNearby
     val nearbyBroadcasts by viewModel.nearbyBroadcasts.collectAsState()
-
-    var submittedMediaUri by remember { mutableStateOf<Uri?>(null) }
-    val mediaPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            submittedMediaUri = uri
-            android.widget.Toast.makeText(context, "Media submitted to Host for broadcast!", android.widget.Toast.LENGTH_SHORT).show()
-        }
+    val outgoingFileProgress by viewModel.outgoingFileProgress.collectAsState()
+    var pendingShareUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val sharePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) pendingShareUri = uri
     }
 
     val nearbyPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
@@ -115,6 +111,17 @@ fun WatchViewerScreen(
             )
         }
     ) { padding ->
+        var sendAnimTrigger by remember { mutableStateOf(0) }
+        var receiveAnimTrigger by remember { mutableStateOf(0) }
+        LaunchedEffect(outgoingFileProgress != null) {
+            if (outgoingFileProgress != null) sendAnimTrigger++
+        }
+        val incomingFileCompleted by viewModel.incomingFileCompleted.collectAsState()
+        LaunchedEffect(incomingFileCompleted) {
+            if (incomingFileCompleted != null) receiveAnimTrigger++
+        }
+
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(padding).fillMaxSize().padding(16.dp)) {
             if (isDirectoryMode && remoteTrack == null) {
                 // Data-Saver Streamer Directory Mode
@@ -291,32 +298,52 @@ fun WatchViewerScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                // Was plumbed end-to-end (WatchViewerViewModel.sendFile,
+                // the FileTransferChannel protocol, the host's receive+
+                // relay logic) with zero UI ever calling it — a real
+                // viewer had no way to actually trigger this. First real
+                // entry point.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
-                        onClick = { mediaPickerLauncher.launch("video/*,image/*") },
+                        onClick = { sharePickerLauncher.launch("*/*") },
+                        enabled = outgoingFileProgress == null,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.FileUpload, null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Push Media", fontSize = 11.sp)
+                        Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (outgoingFileProgress != null) "Sending…" else "Share a file")
                     }
-
-                    Button(
-                        onClick = {
-                            android.widget.Toast.makeText(context, "Co-Host Join Request sent to Host!", android.widget.Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
-                    ) {
-                        Icon(Icons.Default.GroupAdd, null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Request Co-Host", fontSize = 11.sp)
+                }
+                outgoingFileProgress?.let { (sent, total) ->
+                    if (total > 0) {
+                        LinearProgressIndicator(progress = { sent.toFloat() / total }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                     }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+
+        pendingShareUri?.let { uri ->
+            AlertDialog(
+                onDismissRequest = { pendingShareUri = null },
+                title = { Text("Share this with…") },
+                text = { Text("Send to everyone currently in the room, or privately to just the host?") },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.sendFile(uri, shareGlobally = true); pendingShareUri = null }) {
+                        Text("Everyone")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.sendFile(uri, shareGlobally = false); pendingShareUri = null }) {
+                        Text("Just the host")
+                    }
+                }
+            )
+        }
+
+        MediaTransferAnimation(sendAnimTrigger, receiveAnimTrigger)
         }
     }
 }

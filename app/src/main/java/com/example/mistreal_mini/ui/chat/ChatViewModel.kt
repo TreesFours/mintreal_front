@@ -192,10 +192,54 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    // Turn-based Live Voice -- replaces the old raw-audio relay to Gemini's
+    // Live API (liveAiRelayService.ts/LiveAiViewModel.kt, removed), since
+    // OpenRouter has no bidirectional-audio-streaming API at all, for any
+    // model. Listen (on-device SpeechRecognizer via ScribeManager, free,
+    // model-agnostic) -> send the transcript through the normal chat
+    // pipeline as a voice request (isVoiceRequest=true, same as a manual
+    // voice note, so the existing auto-spoken-reply path already handles
+    // it) -> auto-resume listening once the reply finishes playing. A
+    // genuine back-and-forth, just turn-based instead of truly real-time.
+    private val _isLiveVoiceModeActive = mutableStateOf(false)
+    val isLiveVoiceModeActive: State<Boolean> = _isLiveVoiceModeActive
+    private var liveVoiceJob: kotlinx.coroutines.Job? = null
+
+    fun startLiveVoiceMode() {
+        if (_isLiveVoiceModeActive.value) return
+        _isLiveVoiceModeActive.value = true
+        toggleHandsFree(true)
+        liveVoiceJob = viewModelScope.launch {
+            scribeManager.finalResult.collect { transcript ->
+                if (transcript.isNotBlank()) {
+                    scribeManager.stopScribing()
+                    sendMessage(transcript, emptyList(), "audio")
+                }
+            }
+        }
+        scribeManager.startScribing()
+    }
+
+    fun stopLiveVoiceMode() {
+        _isLiveVoiceModeActive.value = false
+        liveVoiceJob?.cancel()
+        liveVoiceJob = null
+        scribeManager.stopScribing()
+        toggleHandsFree(false)
+    }
+
     fun onVoiceNotePlaybackFinished() {
-        // Conversation Mode is fully manual turn-by-turn now (see
-        // startHandsFreeLoop) — the user explicitly taps to record the next
-        // turn themselves, so there's nothing to auto-resume here anymore.
+        if (_isLiveVoiceModeActive.value) {
+            // The reply just finished playing through the speaker -- safe to
+            // listen again now (SpeechRecognizer picking up the speaker's own
+            // output while it's still playing would just transcribe the AI's
+            // own reply back to itself).
+            scribeManager.startScribing()
+            return
+        }
+        // Conversation Mode (manual, tap-driven) is unaffected -- the user
+        // explicitly taps to record the next turn themselves, see
+        // startHandsFreeLoop.
     }
 
     private val _isSttEnabled = mutableStateOf(true)
@@ -1401,6 +1445,26 @@ class ChatViewModel @Inject constructor(
     fun addPendingAttachment(uri: Uri) {
         if (!_pendingAttachments.contains(uri)) {
             _pendingAttachments.add(uri)
+            // A picked gallery/file-picker Uri's read permission doesn't
+            // survive process death (no takePersistableUriPermission
+            // anywhere this app's pickers are launched) -- copy it into our
+            // own filesDir in the background and swap the pending entry
+            // once done, same replacePendingAttachment mechanism the
+            // attachment editor already uses for an edited-image swap.
+            // Shown immediately above with the original Uri so there's no
+            // visible delay; by the time this message is actually sent
+            // (always at least one more user action away) the swap has
+            // long since landed.
+            viewModelScope.launch {
+                val persisted = com.example.mistreal_mini.util.FileUtil.persistUri(context, uri)
+                // Only swap if it's still actually pending -- the message
+                // may already have been sent (and the pending list cleared)
+                // by the time this background copy finishes; replacePendingAttachment
+                // would otherwise re-add it as a stray new attachment.
+                if (persisted != uri && _pendingAttachments.contains(uri)) {
+                    replacePendingAttachment(uri, persisted)
+                }
+            }
         }
     }
 
@@ -1542,6 +1606,14 @@ class ChatViewModel @Inject constructor(
                     val b64 = FileUtil.uriToBase64(context, uri)
                     val mime = FileUtil.getMimeType(context, uri)
                     if (b64 != null) com.example.mistreal_mini.data.api.MediaItemPayload(b64, mime) else null
+                }
+                // Attachments whose read failed were silently dropped from
+                // mediaItems above -- if every attachment failed, this would
+                // otherwise send as a bare text (or empty) DM with no
+                // indication the attachment never made it.
+                if (attachmentUris.isNotEmpty() && mediaItems.isEmpty()) {
+                    _errorEvents.emit("Couldn't read the attached file — try reattaching it.")
+                    return@launch
                 }
                 val firstItem = mediaItems.firstOrNull()
                 val result = infoRepository.performSocialAction(
@@ -1921,7 +1993,7 @@ class ChatViewModel @Inject constructor(
                             } else if (_isHandsFreeActive.value) {
                                 // Fallback: synthesis-to-file failed, so just speak it directly
                                 // rather than show nothing for this turn.
-                                voiceManager.speak(speechContent)
+                                voiceManager.speak(speechContent) { onVoiceNotePlaybackFinished() }
                             }
                         }
                     }

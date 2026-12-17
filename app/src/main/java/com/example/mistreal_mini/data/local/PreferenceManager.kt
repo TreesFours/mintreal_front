@@ -37,6 +37,11 @@ class PreferenceManager @Inject constructor(
     private val SKY_MEASURE_UNIT_KEY = androidx.datastore.preferences.core.stringPreferencesKey("sky_measure_unit") // "m", "ft", "mi"
     private val SKY_MEASURE_SCALE_KEY = androidx.datastore.preferences.core.floatPreferencesKey("sky_measure_scale_per_degree")
     private val SKY_MEASURE_COLOR_KEY = androidx.datastore.preferences.core.stringPreferencesKey("sky_measure_color") // hex ARGB, e.g. "#FF00E5FF"
+    // Same per-tool unit preference shape as Sky Measure above, repeated
+    // for the three other distance-displaying tools. "m", "ft", "mi", "km".
+    private val MAP_MEASURE_UNIT_KEY = androidx.datastore.preferences.core.stringPreferencesKey("map_measure_unit")
+    private val SURVEY_UNIT_KEY = androidx.datastore.preferences.core.stringPreferencesKey("survey_unit")
+    private val ARCHITECTURE_UNIT_KEY = androidx.datastore.preferences.core.stringPreferencesKey("architecture_unit")
     private val AI_AUTO_SEND_KEY = booleanPreferencesKey("ai_auto_send_enabled")
     private val VOICE_NOTE_AUTOPLAY_KEY = booleanPreferencesKey("voice_note_autoplay")
     private val EMERGENCY_CONTACTS_KEY = androidx.datastore.preferences.core.stringPreferencesKey("emergency_contacts")
@@ -60,6 +65,8 @@ class PreferenceManager @Inject constructor(
     private val VOICE_FX_CUSTOM_PITCH_KEY = androidx.datastore.preferences.core.floatPreferencesKey("voice_fx_custom_pitch")
     private val CUSTOM_PERSONAS_KEY = androidx.datastore.preferences.core.stringPreferencesKey("custom_personas")
     private val CUSTOM_AUDIENCES_KEY = androidx.datastore.preferences.core.stringPreferencesKey("custom_audiences")
+    private val RANDOM_PERSONA_FREQ_KEY = androidx.datastore.preferences.core.stringPreferencesKey("random_persona_freq") // "off", "often", "rarely"
+    private val LAST_PERSONA_ROTATION_AT_KEY = androidx.datastore.preferences.core.longPreferencesKey("last_persona_rotation_at")
     private val SUPPORTIVE_TRUTH_TELLER_KEY = booleanPreferencesKey("supportive_truth_teller_enabled")
     private val WELLNESS_SHIELD_KEY = booleanPreferencesKey("wellness_shield_enabled")
     private val PROACTIVE_NUDGE_KEY = booleanPreferencesKey("proactive_nudge_enabled")
@@ -82,6 +89,22 @@ class PreferenceManager @Inject constructor(
     private val BROWSER_PROXY_TYPE_KEY = androidx.datastore.preferences.core.stringPreferencesKey("browser_proxy_type")
     private val BROWSER_PROXY_HOST_KEY = androidx.datastore.preferences.core.stringPreferencesKey("browser_proxy_host")
     private val BROWSER_PROXY_PORT_KEY = androidx.datastore.preferences.core.intPreferencesKey("browser_proxy_port")
+    // Off by default -- a privacy-respecting default for an in-app browser
+    // that's also explicitly meant not to track users; history only ever
+    // gets written once the user opts in from Browser Settings.
+    private val BROWSER_SAVE_HISTORY_KEY = androidx.datastore.preferences.core.booleanPreferencesKey("browser_save_history")
+    // JSON array of {url,title,timestamp} — a plain list, not a Room table;
+    // this never needs relational queries, just "most recent first" and an
+    // occasional cap-and-trim, so a DB migration wasn't worth the risk this
+    // late in adding it.
+    private val BROWSER_HISTORY_JSON_KEY = androidx.datastore.preferences.core.stringPreferencesKey("browser_history_json")
+    // User-added homepage shortcuts (name+url pairs) -- deliberately NOT
+    // pre-seeded with any of the specific sites asked for (sci-hub, "dephi
+    // tools," "turbo ai," "geokitten") since several of those names were too
+    // garbled to confidently resolve to a real URL, and one (sci-hub)
+    // carries real copyright/legal weight that's the user's call to add
+    // themselves, not something to silently bake in as a default.
+    private val BROWSER_SHORTCUTS_JSON_KEY = androidx.datastore.preferences.core.stringPreferencesKey("browser_shortcuts_json")
 
     val isOnboarded: Flow<Boolean> = context.dataStore.data
         .map { preferences ->
@@ -96,6 +119,15 @@ class PreferenceManager @Inject constructor(
 
     val browserProxyPort: Flow<Int> = context.dataStore.data
         .map { preferences -> preferences[BROWSER_PROXY_PORT_KEY] ?: 1080 }
+
+    val browserSaveHistory: Flow<Boolean> = context.dataStore.data
+        .map { preferences -> preferences[BROWSER_SAVE_HISTORY_KEY] ?: false }
+
+    val browserHistoryJson: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[BROWSER_HISTORY_JSON_KEY] ?: "[]" }
+
+    val browserShortcutsJson: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[BROWSER_SHORTCUTS_JSON_KEY] ?: "[]" }
 
     val isPro: Flow<Boolean> = context.dataStore.data
         .map { preferences ->
@@ -260,6 +292,20 @@ class PreferenceManager @Inject constructor(
             preferences[CUSTOM_PERSONAS_KEY] ?: "[]"
         }
 
+    // "off" (never saved before, default) / "often" (2 days) / "rarely" (2+
+    // days), matching the Settings dialog's own labels — this was
+    // previously a complete no-op (saveRandomFreq's body was empty).
+    val randomPersonaFreq: Flow<String> = context.dataStore.data.map { it[RANDOM_PERSONA_FREQ_KEY] ?: "off" }
+    val lastPersonaRotationAt: Flow<Long> = context.dataStore.data.map { it[LAST_PERSONA_ROTATION_AT_KEY] ?: 0L }
+
+    suspend fun setRandomPersonaFreq(freq: String) {
+        context.dataStore.edit { it[RANDOM_PERSONA_FREQ_KEY] = freq }
+    }
+
+    suspend fun setLastPersonaRotationAt(time: Long) {
+        context.dataStore.edit { it[LAST_PERSONA_ROTATION_AT_KEY] = time }
+    }
+
     val customAudiences: Flow<String> = context.dataStore.data
         .map { preferences ->
             preferences[CUSTOM_AUDIENCES_KEY] ?: "[]"
@@ -366,6 +412,22 @@ class PreferenceManager @Inject constructor(
         context.dataStore.edit { it[SKY_MEASURE_SCALE_KEY] = scale }
     }
 
+    val mapMeasureUnit: Flow<String> = context.dataStore.data.map { it[MAP_MEASURE_UNIT_KEY] ?: "m" }
+    val surveyUnit: Flow<String> = context.dataStore.data.map { it[SURVEY_UNIT_KEY] ?: "m" }
+    val architectureUnit: Flow<String> = context.dataStore.data.map { it[ARCHITECTURE_UNIT_KEY] ?: "m" }
+
+    suspend fun setMapMeasureUnit(unit: String) {
+        context.dataStore.edit { it[MAP_MEASURE_UNIT_KEY] = unit }
+    }
+
+    suspend fun setSurveyUnit(unit: String) {
+        context.dataStore.edit { it[SURVEY_UNIT_KEY] = unit }
+    }
+
+    suspend fun setArchitectureUnit(unit: String) {
+        context.dataStore.edit { it[ARCHITECTURE_UNIT_KEY] = unit }
+    }
+
     suspend fun setSkyMeasureColor(colorHex: String) {
         context.dataStore.edit { it[SKY_MEASURE_COLOR_KEY] = colorHex }
     }
@@ -391,6 +453,22 @@ class PreferenceManager @Inject constructor(
             preferences[BROWSER_PROXY_HOST_KEY] = host
             preferences[BROWSER_PROXY_PORT_KEY] = port
         }
+    }
+
+    suspend fun setBrowserSaveHistory(enabled: Boolean) {
+        context.dataStore.edit { preferences -> preferences[BROWSER_SAVE_HISTORY_KEY] = enabled }
+        // Turning history off also clears what's already stored -- "stop
+        // saving" should mean the existing trail goes away too, not just
+        // that no new entries get added from this point on.
+        if (!enabled) context.dataStore.edit { preferences -> preferences[BROWSER_HISTORY_JSON_KEY] = "[]" }
+    }
+
+    suspend fun setBrowserHistoryJson(json: String) {
+        context.dataStore.edit { preferences -> preferences[BROWSER_HISTORY_JSON_KEY] = json }
+    }
+
+    suspend fun setBrowserShortcutsJson(json: String) {
+        context.dataStore.edit { preferences -> preferences[BROWSER_SHORTCUTS_JSON_KEY] = json }
     }
 
     suspend fun setOnboarded(onboarded: Boolean) {

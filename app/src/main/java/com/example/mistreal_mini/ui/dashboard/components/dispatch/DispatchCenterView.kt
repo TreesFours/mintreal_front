@@ -91,6 +91,19 @@ fun DispatchCenterView(
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
+    // Consumes a "Share to Mistreal" from another app (gallery, browser,
+    // etc.) once, the single time this screen is first composed after
+    // MainActivity routed it here -- see IncomingShareHolder's own comment
+    // for why this isn't a nav-route arg.
+    LaunchedEffect(Unit) {
+        val (sharedText, sharedUri) = com.example.mistreal_mini.data.IncomingShareHolder.consume()
+        if (sharedText != null) content = sharedText
+        if (sharedUri != null) {
+            attachedUri = sharedUri
+            attachedMimeType = com.example.mistreal_mini.util.FileUtil.getMimeType(context, sharedUri)
+        }
+    }
+
     val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             attachedUri = uri
@@ -401,7 +414,21 @@ fun DispatchCenterView(
                 } else if (mistrealOnly) {
                     scope.launch {
                         isPosting = true
-                        val mediaBase64 = attachedUri?.let { FileUtil.uriToBase64(context, it) }
+                        val attached = attachedUri
+                        val mediaBase64 = attached?.let { FileUtil.uriToBase64(context, it) }
+                        // uriToBase64 only ever returns null on a real read
+                        // failure (revoked permission, I/O error) -- a Uri
+                        // was attached but the bytes never made it, so this
+                        // must stop here instead of silently posting
+                        // text-only and surfacing as a confusing rejection
+                        // further down the pipeline (e.g. Zernio's own
+                        // "media required" error for a post that LOOKED
+                        // attached on-screen).
+                        if (attached != null && mediaBase64 == null) {
+                            isPosting = false
+                            snackbarHostState.showSnackbar("Couldn't read the attached file — try reattaching it.")
+                            return@launch
+                        }
                         val (success, errorMessage) = onPostToSocial(deviceId, "mistreal", postType, content, true, mediaBase64, attachedMimeType, false)
                         isPosting = false
                         snackbarHostState.showSnackbar(if (success) "Posted to Mistreal community feed!" else "Failed to post: ${errorMessage ?: "unknown error"}")
@@ -410,7 +437,13 @@ fun DispatchCenterView(
                 } else {
                     scope.launch {
                         isPosting = true
-                        val mediaBase64 = attachedUri?.let { FileUtil.uriToBase64(context, it) }
+                        val attached = attachedUri
+                        val mediaBase64 = attached?.let { FileUtil.uriToBase64(context, it) }
+                        if (attached != null && mediaBase64 == null) {
+                            isPosting = false
+                            snackbarHostState.showSnackbar("Couldn't read the attached file — try reattaching it.")
+                            return@launch
+                        }
                         val (success, unlinked, errorMessage) = onPostMultiPlatform(deviceId, content, selectedPlatforms.toList(), mediaBase64, attachedMimeType)
                         isPosting = false
                         val reached = selectedPlatforms.size - unlinked.size

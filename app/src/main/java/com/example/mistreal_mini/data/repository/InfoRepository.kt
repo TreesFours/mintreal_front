@@ -51,8 +51,13 @@ class InfoRepository @Inject constructor(
     suspend fun searchNovels(query: String): Resource<List<com.example.mistreal_mini.data.api.NovelSearchResult>> =
         safeApiCall("Library search failed") { Resource.Success(api.searchNovels(query)) }
 
-    suspend fun getNovelReadUrl(workKey: String): Resource<String> =
-        safeApiCall("Could not open that book") { Resource.Success(api.getNovelReadUrl(workKey).url) }
+    // Pair.second (pdfUrl) is only non-null when the backend confirmed a
+    // genuinely open, non-lending-restricted PDF actually exists.
+    suspend fun getNovelReadUrl(workKey: String): Resource<Pair<String, String?>> =
+        safeApiCall("Could not open that book") {
+            val response = api.getNovelReadUrl(workKey)
+            Resource.Success(response.url to response.pdfUrl)
+        }
 
     // Mapped into the existing flat SocialPost shape at this boundary so
     // FeedPostCard/SocialPagerView need no branching changes for most of the
@@ -198,11 +203,14 @@ class InfoRepository @Inject constructor(
         aiAudience: String?,
         autoReplyDelay: Int?,
         guardianEnabled: Boolean? = null,
-        aiAutoSendEnabled: Boolean? = null
+        aiAutoSendEnabled: Boolean? = null,
+        occupation: String? = null,
+        locationTown: String? = null
     ): Resource<Boolean> = safeApiCall("Update settings error") {
         val response = api.updateUserSettings(
             com.example.mistreal_mini.data.api.UserSettingsRequest(
-                deviceId, authRepository.currentUser?.uid, userName, aiPersona, aiAudience, autoReplyDelay, guardianEnabled, aiAutoSendEnabled
+                deviceId, authRepository.currentUser?.uid, userName, aiPersona, aiAudience, autoReplyDelay, guardianEnabled, aiAutoSendEnabled,
+                occupation, locationTown
             )
         )
         if (response.success) Resource.Success(true)
@@ -498,6 +506,7 @@ class InfoRepository @Inject constructor(
         longitude: Double,
         distressSignature: String,
         triggerType: String = "manual",
+        meetupId: Int? = null,
         sosAudioBase64: String? = null,
         sosAudioMimeType: String? = null,
         sosImageBase64: String? = null,
@@ -506,7 +515,7 @@ class InfoRepository @Inject constructor(
         val response = api.fireEmergencyAlert(
             com.example.mistreal_mini.data.api.FireEmergencyAlertRequest(
                 deviceId, authRepository.currentUser?.uid, latitude, longitude, distressSignature,
-                triggerType, sosAudioBase64, sosAudioMimeType, sosImageBase64, sosImageMimeType
+                triggerType, meetupId, sosAudioBase64, sosAudioMimeType, sosImageBase64, sosImageMimeType
             )
         )
         if (response.success) Resource.Success(response)
@@ -665,5 +674,17 @@ class InfoRepository @Inject constructor(
         val response = api.getActiveDisasters()
         if (response.success) Resource.Success(response.disasters)
         else Resource.Error(response.error ?: "Disaster feed unavailable")
+    }
+
+    suspend fun getActiveJams(): Resource<List<com.example.mistreal_mini.data.api.JamMarker>> = safeApiCall("Traffic report feed unavailable") {
+        val response = api.getActiveJams()
+        if (response.success) Resource.Success(response.jams)
+        else Resource.Error(response.error ?: "Traffic report feed unavailable")
+    }
+
+    suspend fun reportJam(deviceId: String, lat: Double, lon: Double): Resource<Unit> = safeApiCall("Could not submit jam report") {
+        val response = api.reportJam(com.example.mistreal_mini.data.api.JamReportRequest(deviceId, lat, lon))
+        if (response.success) Resource.Success(Unit)
+        else Resource.Error(response.error ?: "Could not submit jam report")
     }
 }

@@ -20,6 +20,14 @@ class ScribeManager @Inject constructor(
     private val _results = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val results = _results.asSharedFlow()
 
+    // A true "utterance finished" signal, separate from `results` (which
+    // also carries live partial text) -- only emits from onResults, once per
+    // natural pause boundary. Used by turn-based voice chat to know exactly
+    // when to stop listening and send, without needing to guess from the
+    // combined partial+final text stream.
+    private val _finalResult = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val finalResult = _finalResult.asSharedFlow()
+
     // Android's SpeechRecognizer goes idle once it emits a result for one
     // utterance — without restarting it ourselves on each onResults/recoverable
     // onError, "live" scribing would actually stop after the user's first pause
@@ -60,6 +68,7 @@ class ScribeManager @Inject constructor(
             matches?.get(0)?.let { finalPhrase ->
                 accumulatedText = if (accumulatedText.isBlank()) finalPhrase else "$accumulatedText $finalPhrase"
                 _results.tryEmit(accumulatedText)
+                _finalResult.tryEmit(accumulatedText)
             }
             if (isActive) restartListening()
         }

@@ -135,6 +135,22 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    // WeatherCard was only ever populated once, in loadDashboardData's
+    // single LaunchedEffect(Unit) call -- no periodic refresh anywhere, so
+    // it could sit stale (including the precipitation ETA) for the entire
+    // time the user stayed on the Dashboard. A dedicated function, not just
+    // reusing loadDashboardData, since that also flips isLoading and
+    // re-pings updateUserSettings -- neither of which a silent background
+    // weather refresh should repeat.
+    fun refreshWeather() {
+        viewModelScope.launch {
+            when (val result = getIntelligenceFeedUseCase.getWeather()) {
+                is Resource.Success -> _weather.value = result.data
+                else -> {}
+            }
+        }
+    }
+
     fun fetchUnreadCount(deviceId: String) {
         viewModelScope.launch {
             when (val result = infoRepository.getUnreadMessages(deviceId)) {

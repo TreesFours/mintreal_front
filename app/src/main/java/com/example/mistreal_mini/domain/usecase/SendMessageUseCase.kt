@@ -34,7 +34,7 @@ import javax.inject.Inject
 // the reported bug); if it also needs this bypass later, the block below
 // needs to forward videoUri too, not just add the id to this set.
 private val MEDIA_GENERATION_PROVIDER_IDS = setOf(
-    "pollinations", "huggingface", "huggingface-video",
+    "pollinations", "huggingface", "zerogpu-animation",
     "imagen-3.0-generate-002", "veo-3.1-generate-preview", "veo-2.0-generate-001",
     "gemini-2.5-flash-image"
 )

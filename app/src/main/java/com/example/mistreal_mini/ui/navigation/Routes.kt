@@ -22,6 +22,7 @@ object Routes {
     const val SETTINGS_TEMPLATE = "settings?section={section}"
     const val SETTINGS = "settings"
     const val NEEDS = "needs"
+    const val VIDEO_EDITOR = "video_editor"
     const val PENDING_REVIEWS = "pending_reviews"
     const val OWNER_PROFILE_TEMPLATE =
         "owner_profile/{revieweeDeviceId}?ownerName={ownerName}&ownerPhotoUrl={ownerPhotoUrl}&businessId={businessId}"
@@ -45,6 +46,7 @@ object Routes {
     const val POSTURE_CHECK = "posture_check"
     const val SKIN_PHOTO_TIMELINE = "skin_photo_timeline"
     const val LIBRARY_SEARCH = "library_search"
+    const val PDF_VIEWER_TEMPLATE = "pdf_viewer?title={title}&pdfUrl={pdfUrl}"
     const val BROWSER_TEMPLATE = "browser?url={url}"
     const val BROWSER_SETTINGS = "browser_settings"
     const val PLAYER_TEMPLATE = "player?videoId={videoId}"
@@ -52,6 +54,7 @@ object Routes {
     const val SKY_MEASURE_TEMPLATE = "sky_measure?bodyId={bodyId}&bodyName={bodyName}"
     const val SKY_MEASURE_BASE = "sky_measure"
     const val GAME_PLAY_TEMPLATE = "game_play?title={title}&playUrl={playUrl}"
+    const val NATIVE_GAME_TEMPLATE = "native_game?title={title}"
     const val CALL_TEMPLATE = "call?calleeDeviceId={calleeDeviceId}&callId={callId}&callerDeviceId={callerDeviceId}"
     const val CALL_BASE = "call"
     const val LIVE_AI = "live_ai"
@@ -125,6 +128,10 @@ object Routes {
         "business_ads/$businessId?connectedAdPlatforms=${encode(connectedAdPlatforms.joinToString(","))}"
 
     fun gamePlay(title: String, playUrl: String) = "game_play?title=${encode(title)}&playUrl=${encode(playUrl)}"
+
+    fun nativeGame(title: String) = "native_game?title=${encode(title)}"
+
+    fun pdfViewer(title: String, pdfUrl: String) = "pdf_viewer?title=${encode(title)}&pdfUrl=${encode(pdfUrl)}"
 
     fun emailMessage(uid: Int) = "email_message/$uid"
 }
