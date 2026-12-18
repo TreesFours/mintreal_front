@@ -22,6 +22,10 @@ interface InfoApiService {
         @Query("firebaseUid") firebaseUid: String? = null
     ): WeatherResponse
 
+    /** Weather for a city the user searched for (not their own location) -- resolved server-side (OpenWeatherMap/Open-Meteo), not via the on-device Geocoder, since not every device actually has a working geocoding backend. */
+    @GET("api/weather/search")
+    suspend fun getWeatherForCity(@Query("city") city: String): WeatherResponse
+
     @GET("api/news")
     suspend fun getNews(
         @Query("category") category: String?,

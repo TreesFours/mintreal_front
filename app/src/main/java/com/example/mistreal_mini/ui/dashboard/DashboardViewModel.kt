@@ -167,16 +167,17 @@ class DashboardViewModel @Inject constructor(
         if (visible) _calibrationProgress.value = 0f
     }
 
+    // Was resolved via Android's on-device Geocoder (getFromLocationName)
+    // then a lat/lon weather call -- Geocoder depends on a device/OEM
+    // geocoding backend that isn't guaranteed present everywhere, and this
+    // call was never moved off the main thread (viewModelScope.launch
+    // defaults to Dispatchers.Main), so a slow/unavailable backend could
+    // hang the UI. The backend already had a real city-name weather
+    // lookup (getWeatherForCity, OpenWeatherMap q=city / Open-Meteo
+    // fallback) that nothing was calling -- using that instead removes the
+    // on-device geocoding dependency entirely for this feature.
     suspend fun fetchWeatherSummaryFor(place: String): String? {
-        val geocoder = android.location.Geocoder(context)
-        val addresses = try {
-            geocoder.getFromLocationName(place, 1)
-        } catch (e: Exception) {
-            null
-        }
-
-        val addr = addresses?.firstOrNull() ?: return null
-        return when (val result = infoRepository.getWeather(addr.latitude, addr.longitude)) {
+        return when (val result = infoRepository.getWeatherForCity(place)) {
             is Resource.Success -> result.data?.summary
             else -> null
         }
@@ -186,16 +187,9 @@ class DashboardViewModel @Inject constructor(
         if (cityName.isBlank()) return
         _isLoading.value = true
         viewModelScope.launch {
-            val geocoder = android.location.Geocoder(context)
-            val addresses = try { geocoder.getFromLocationName(cityName, 1) } catch (e: Exception) { null }
-            val addr = addresses?.firstOrNull()
-            if (addr != null) {
-                when (val result = infoRepository.getWeather(addr.latitude, addr.longitude)) {
-                    is Resource.Success -> {
-                        result.data?.let { _weather.value = it }
-                    }
-                    else -> {}
-                }
+            when (val result = infoRepository.getWeatherForCity(cityName)) {
+                is Resource.Success -> result.data?.let { _weather.value = it }
+                else -> {}
             }
             _isLoading.value = false
         }

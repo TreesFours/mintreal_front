@@ -41,6 +41,10 @@ class InfoRepository @Inject constructor(
         Resource.Success(api.getWeather(lat, lon, deviceId, firebaseUid))
     }
 
+    suspend fun getWeatherForCity(city: String): Resource<WeatherResponse> = safeApiCall("Weather search error") {
+        Resource.Success(api.getWeatherForCity(city))
+    }
+
     suspend fun getNews(category: String?, location: String?, fastLoad: Boolean = false, refresh: Boolean = false): Resource<NewsResponse> = safeApiCall("News error") {
         val firebaseUid = authRepository.currentUser?.uid
         Resource.Success(api.getNews(category, location, firebaseUid, fastLoad, refresh))
