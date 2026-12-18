@@ -65,6 +65,13 @@ private const val AERIAL_BULLET_DESCENT_VY = -260f
 private const val MAX_HEALTH = 3
 private const val INVULNERABLE_MS = 800f
 private const val ENEMY_FIRE_RANGE_FRACTION = 0.65f
+// Negative = upward, same sign convention as JUMP_VELOCITY -- a shorter hop than the player's own jump.
+private const val ENEMY_DODGE_JUMP_VELOCITY = -620f
+private const val ENEMY_DODGE_TRIGGER_DISTANCE = 140f
+private const val ENEMY_DODGE_CHANCE = 0.55f
+private const val FLANKER_UNLOCK_DISTANCE = 1800f
+private const val FLANKER_SPEED = 180f
+private const val FLANKER_SPAWN_CHANCE = 0.22f
 
 private data class Obstacle(
     var x: Float, val width: Float, val height: Float,
@@ -76,7 +83,18 @@ private data class PowerUp(var x: Float, val type: PowerUpType, var collected: B
 private data class Enemy(
     var x: Float, val width: Float = 46f, val height: Float = 70f,
     var hasFired: Boolean = false, var alive: Boolean = true,
-    val isAerial: Boolean = false
+    val isAerial: Boolean = false,
+    // Ground enemies only: a short reactive hop away from an incoming
+    // player bullet, same jump physics as the player (heightAboveGround +
+    // velocity under GRAVITY) -- a simple dodge, not real pathing AI.
+    var heightAboveGround: Float = 0f,
+    var dodgeVelocity: Float = 0f,
+    var hasDodged: Boolean = false,
+    // Flankers spawn behind the player (off the left edge, screen-space)
+    // and close in under their own velocity instead of riding the world
+    // scroll like every other enemy -- "something coming from the back."
+    val isFlanker: Boolean = false,
+    var flankerVx: Float = 0f
 )
 // heightAboveGround/vy let a bullet travel on a diagonal (player's upward
 // shots, aerial enemies' downward ones) instead of a fixed horizontal band.
@@ -153,6 +171,7 @@ fun NativeRunnerScreen(
     val enemyBullets = remember { mutableStateListOf<Bullet>() }
     var nextObstacleSpawnGap by remember { mutableFloatStateOf(0f) }
     var nextEnemySpawnGap by remember { mutableFloatStateOf(900f) }
+    var nextFlankerSpawnGap by remember { mutableFloatStateOf(1800f) }
     var nextPowerUpSpawnGap by remember { mutableFloatStateOf(POWERUP_MIN_GAP) }
 
     var storyBannerText by remember { mutableStateOf<String?>(STORY_BEATS.first().text) }
@@ -177,6 +196,7 @@ fun NativeRunnerScreen(
         enemyBullets.clear()
         nextObstacleSpawnGap = 900f
         nextEnemySpawnGap = 900f
+        nextFlankerSpawnGap = 1800f
         nextPowerUpSpawnGap = POWERUP_MIN_GAP
         nextBeatIndex = 1
         storyBannerText = STORY_BEATS.first().text
@@ -269,11 +289,38 @@ fun NativeRunnerScreen(
                             for (o in obstacles) o.x -= dx
                             for (c in collectibles) c.x -= dx
                             for (p in powerUps) p.x -= dx
-                            for (e in enemies) e.x -= dx
+                            // Flankers chase under their own speed regardless
+                            // of how fast the world is currently scrolling
+                            // (that's what makes them "coming from behind"
+                            // rather than just another thing drifting past)
+                            // -- everything else still rides the world scroll.
+                            for (e in enemies) {
+                                if (e.isFlanker) e.x += e.flankerVx * dt else e.x -= dx
+                            }
+                            // Ground-enemy dodge: a short reactive hop away
+                            // from an incoming player bullet, same jump
+                            // physics as the player. Simple, not real pathing.
+                            for (en in enemies) {
+                                if (!en.alive || en.isAerial || en.hasDodged) continue
+                                val incoming = playerBullets.any { b ->
+                                    b.active && b.x < en.x && (en.x - b.x) < ENEMY_DODGE_TRIGGER_DISTANCE
+                                }
+                                if (incoming && Random.nextFloat() < ENEMY_DODGE_CHANCE) {
+                                    en.dodgeVelocity = ENEMY_DODGE_JUMP_VELOCITY
+                                    en.hasDodged = true
+                                }
+                            }
+                            for (en in enemies) {
+                                if (en.heightAboveGround > 0f || en.dodgeVelocity != 0f) {
+                                    en.dodgeVelocity += GRAVITY * dt
+                                    en.heightAboveGround = (en.heightAboveGround - en.dodgeVelocity * dt).coerceAtLeast(0f)
+                                    if (en.heightAboveGround <= 0f) en.dodgeVelocity = 0f
+                                }
+                            }
                             obstacles.removeAll { it.x + it.width < 0f }
                             collectibles.removeAll { it.x < -40f }
                             powerUps.removeAll { it.x < -40f }
-                            enemies.removeAll { it.x < -80f || !it.alive }
+                            enemies.removeAll { (!it.isFlanker && it.x < -80f) || (it.isFlanker && it.x > canvasWidthPx + 60f) || !it.alive }
 
                             for (b in playerBullets) {
                                 b.x += PLAYER_BULLET_SPEED * dt
@@ -315,6 +362,13 @@ fun NativeRunnerScreen(
                                 enemies.add(Enemy(x = spawnXPx, isAerial = canBeAerial && Random.nextFloat() < 0.35f))
                                 nextEnemySpawnGap = Random.nextInt(minGap.toInt(), maxGap.toInt().coerceAtLeast(minGap.toInt() + 1)).toFloat()
                             }
+                            nextFlankerSpawnGap -= dx
+                            if (nextFlankerSpawnGap <= 0f) {
+                                if (distance >= FLANKER_UNLOCK_DISTANCE && Random.nextFloat() < FLANKER_SPAWN_CHANCE) {
+                                    enemies.add(Enemy(x = -60f, isFlanker = true, flankerVx = FLANKER_SPEED))
+                                }
+                                nextFlankerSpawnGap = Random.nextInt(1400, 2600).toFloat()
+                            }
                             nextPowerUpSpawnGap -= dx
                             if (nextPowerUpSpawnGap <= 0f) {
                                 powerUps.add(PowerUp(x = spawnXPx, type = PowerUpType.AIRSTRIKE))
@@ -326,7 +380,7 @@ fun NativeRunnerScreen(
                             // Aerial ones fire a bullet that descends toward
                             // the ground; ground ones fire level.
                             for (en in enemies) {
-                                if (en.alive && !en.hasFired && en.x < canvasWidthPx * ENEMY_FIRE_RANGE_FRACTION) {
+                                if (en.alive && !en.isFlanker && !en.hasFired && en.x < canvasWidthPx * ENEMY_FIRE_RANGE_FRACTION) {
                                     en.hasFired = true
                                     val startHeight = if (en.isAerial) AERIAL_ENEMY_HEIGHT else BULLET_HEIGHT
                                     val vy = if (en.isAerial) AERIAL_BULLET_DESCENT_VY else 0f
@@ -361,7 +415,10 @@ fun NativeRunnerScreen(
                                 if (!b.active) continue
                                 for (en in enemies) {
                                     if (!en.alive) continue
-                                    val enemyBaseHeight = if (en.isAerial) AERIAL_ENEMY_HEIGHT else 0f
+                                    // A dodging ground enemy's hit band moves
+                                    // up with its hop -- that's the whole
+                                    // point of the dodge actually working.
+                                    val enemyBaseHeight = if (en.isAerial) AERIAL_ENEMY_HEIGHT else en.heightAboveGround
                                     val verticalHit = b.heightAboveGround in enemyBaseHeight..(enemyBaseHeight + en.height)
                                     if (verticalHit && b.x in en.x..(en.x + en.width)) {
                                         en.alive = false
@@ -395,6 +452,25 @@ fun NativeRunnerScreen(
                                     if (overlapsX && !verticalClear) {
                                         health -= 1
                                         invulnerableMs = INVULNERABLE_MS
+                                        break
+                                    }
+                                }
+                            }
+                            // Player vs flanker — a direct melee hit once it
+                            // closes the distance, not a ranged shot (it has
+                            // no bullet direction of its own since it's
+                            // approaching from the opposite side everything
+                            // else does). Goes down after landing the hit,
+                            // same "one real threat, then gone" shape as a
+                            // thrown punch rather than a repeating gun.
+                            if (invulnerableMs <= 0f) {
+                                for (en in enemies) {
+                                    if (!en.alive || !en.isFlanker) continue
+                                    val overlapsX = playerX + playerWidthPx > en.x && playerX < en.x + en.width
+                                    if (overlapsX) {
+                                        health -= 1
+                                        invulnerableMs = INVULNERABLE_MS
+                                        en.alive = false
                                         break
                                     }
                                 }
@@ -692,11 +768,23 @@ private fun DrawScope.drawRunnerScene(
     }
     for (en in enemies) {
         if (!en.alive) continue
+        if (en.isAerial) {
+            // A real platform under aerial enemies instead of leaving them
+            // floating in empty space -- a thin ledge roughly their own
+            // width, drawn at the same height they stand at.
+            drawRect(
+                color = Color(0xFF37474F),
+                topLeft = Offset(en.x - 14f, groundY - AERIAL_ENEMY_HEIGHT),
+                size = androidx.compose.ui.geometry.Size(en.width + 28f, 14f)
+            )
+        }
         val baseGroundY = if (en.isAerial) groundY - AERIAL_ENEMY_HEIGHT else groundY
         drawHumanoid(
             x = en.x, groundY = baseGroundY, width = en.width, height = en.height,
-            heightAboveGround = 0f, runPhase = 0f, bodyColor = if (en.isAerial) Color(0xFF6A1B9A) else Color(0xFF8B2E2E),
-            headColor = Color(0xFFC7A27A), isFiring = false, isInvulnerable = false, facingRight = false
+            heightAboveGround = en.heightAboveGround, runPhase = 0f,
+            bodyColor = if (en.isAerial) Color(0xFF6A1B9A) else Color(0xFF8B2E2E),
+            headColor = Color(0xFFC7A27A), isFiring = false, isInvulnerable = false,
+            facingRight = en.isFlanker, isSoldier = true
         )
     }
     for (b in playerBullets) {
@@ -733,7 +821,11 @@ private fun DrawScope.drawHumanoid(
     headColor: Color,
     isFiring: Boolean,
     isInvulnerable: Boolean,
-    facingRight: Boolean
+    facingRight: Boolean,
+    // Enemies only: a helmet silhouette instead of a bare head, and the
+    // off-arm tucked at the side rather than swinging freely -- reads as a
+    // soldier at a glance rather than a recolor of the player.
+    isSoldier: Boolean = false
 ) {
     val alpha = if (isInvulnerable && (runPhase * 10).toInt() % 2 == 0) 0.4f else 1f
     val baseY = groundY - heightAboveGround
@@ -742,6 +834,8 @@ private fun DrawScope.drawHumanoid(
     val legHeight = height * 0.35f
     val torsoTop = baseY - height
     val torsoBottom = torsoTop + torsoHeight
+    val neckY = torsoTop - headRadius * 0.4f
+    val headCenterY = torsoTop - headRadius * 1.1f
 
     // Legs — tucked while airborne, swinging while grounded and moving.
     val legSwing = if (heightAboveGround > 1f) 0f else kotlin.math.sin(runPhase) * (width * 0.25f)
@@ -749,12 +843,34 @@ private fun DrawScope.drawHumanoid(
     drawLine(bodyColor.copy(alpha = alpha), Offset(x + width * 0.3f, torsoBottom), Offset(x + width * 0.3f - legSwing, legY), strokeWidth = width * 0.22f)
     drawLine(bodyColor.copy(alpha = alpha), Offset(x + width * 0.7f, torsoBottom), Offset(x + width * 0.7f + legSwing, legY), strokeWidth = width * 0.22f)
 
+    // Off-arm — swings opposite the legs while running, a simple bent
+    // tuck near the hip while airborne; purely cosmetic (no gameplay role,
+    // unlike the gun arm below) but a single-armed figure reads as a stick
+    // holding a stick, not a person.
+    val offArmSwing = if (heightAboveGround > 1f) width * 0.15f else -legSwing * 0.8f
+    val offArmShoulderX = if (facingRight) x + width * 0.15f else x + width * 0.85f
+    drawLine(
+        bodyColor.copy(alpha = alpha),
+        Offset(offArmShoulderX, torsoTop + torsoHeight * 0.15f),
+        Offset(offArmShoulderX + offArmSwing, torsoTop + torsoHeight * 0.85f),
+        strokeWidth = width * 0.16f
+    )
+
     // Torso
     drawRoundRect(
         color = bodyColor.copy(alpha = alpha),
         topLeft = Offset(x, torsoTop),
         size = androidx.compose.ui.geometry.Size(width, torsoHeight),
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(width * 0.25f)
+    )
+
+    // Neck — closes the gap between torso and head so the two don't read
+    // as separately floating shapes.
+    drawLine(
+        headColor.copy(alpha = alpha),
+        Offset(x + width / 2f, torsoTop),
+        Offset(x + width / 2f, neckY),
+        strokeWidth = width * 0.22f
     )
 
     // Gun arm — extends in the facing direction, brightens on fire.
@@ -772,5 +888,21 @@ private fun DrawScope.drawHumanoid(
     }
 
     // Head
-    drawCircle(color = headColor.copy(alpha = alpha), radius = headRadius, center = Offset(x + width / 2f, torsoTop - headRadius * 0.8f))
+    drawCircle(color = headColor.copy(alpha = alpha), radius = headRadius, center = Offset(x + width / 2f, headCenterY))
+    if (isSoldier) {
+        // Helmet — a dark dome over the top half of the head plus a brim,
+        // drawn on top of the plain head circle above.
+        drawArc(
+            color = bodyColor.copy(alpha = alpha * 0.85f),
+            startAngle = 180f, sweepAngle = 180f, useCenter = true,
+            topLeft = Offset(x + width / 2f - headRadius, headCenterY - headRadius),
+            size = androidx.compose.ui.geometry.Size(headRadius * 2f, headRadius * 2f)
+        )
+        drawLine(
+            color = bodyColor.copy(alpha = alpha * 0.85f),
+            start = Offset(x + width / 2f - headRadius * 1.15f, headCenterY),
+            end = Offset(x + width / 2f + headRadius * 1.15f, headCenterY),
+            strokeWidth = headRadius * 0.3f
+        )
+    }
 }
