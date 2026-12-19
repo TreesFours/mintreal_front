@@ -60,7 +60,14 @@ fun ChatBubble(
     // Links inside a message's own text (LinkableText below) default to
     // the system browser when this isn't provided — pass this to keep a
     // tapped link inside the app's own in-app browser instead.
-    onOpenBrowser: ((String) -> Unit)? = null
+    onOpenBrowser: ((String) -> Unit)? = null,
+    // Opens the full standalone Video Editor (crop/filter/stickers/timed
+    // text/audio/combine) with this video pre-loaded as the first clip --
+    // separate from onAttachmentClick above, which reopens the simpler
+    // chat-attachment dialog. Only offered for message.type == "video".
+    // Receives an already-local Uri (resolved via shareAttachment's
+    // download-if-remote step), ready to hand straight to MediaMetadataRetriever/Transformer.
+    onEditInVideoEditor: ((android.net.Uri) -> Unit)? = null
 ) {
     val isUser = message.role == "user"
     val align = if (isUser) Alignment.End else Alignment.Start
@@ -551,6 +558,19 @@ fun ChatBubble(
                                         },
                                         leadingIcon = { Icon(Icons.Default.Share, null) }
                                     )
+                                    if (message.type == "video" && onEditInVideoEditor != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("Edit Video") },
+                                            onClick = {
+                                                showMenu = false
+                                                viewModel.shareAttachment(imageUri, true) { localUri ->
+                                                    if (localUri != null) onEditInVideoEditor(localUri)
+                                                    else coroutineScope.launch { snackbarHostState.showSnackbar("Couldn't open this video for editing.") }
+                                                }
+                                            },
+                                            leadingIcon = { Icon(Icons.Default.Edit, null) }
+                                        )
+                                    }
                                 }
                             }
                             if (!isUser) {

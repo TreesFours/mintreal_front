@@ -83,12 +83,22 @@ private fun cropRectForPreset(preset: CropPreset): android.graphics.RectF? {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VideoEditorScreen(onBack: () -> Unit) {
+fun VideoEditorScreen(onBack: () -> Unit, initialUri: Uri? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val clips = remember { mutableStateListOf<EditorClip>() }
+
+    // Arrives already-local (e.g. an AI-generated video resolved to a local
+    // cache Uri before navigating here) -- added once, not re-added on
+    // recomposition.
+    LaunchedEffect(initialUri) {
+        if (initialUri != null && clips.none { it.uri == initialUri }) {
+            val duration = withContext(Dispatchers.IO) { MediaEditorUtil.getVideoDurationMs(context, initialUri) }
+            clips.add(EditorClip(initialUri, duration))
+        }
+    }
     var trimTarget by remember { mutableStateOf<EditorClip?>(null) }
     var cropTarget by remember { mutableStateOf<EditorClip?>(null) }
     var filterTarget by remember { mutableStateOf<EditorClip?>(null) }
@@ -152,6 +162,23 @@ fun VideoEditorScreen(onBack: () -> Unit) {
                         if (isSaving) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         else Text("Save to gallery")
                     }
+                }
+                // "Send to Chat" was scoped out here -- it would need a
+                // real nav-arg into Routes.CHAT_TEMPLATE plus ChatScreen
+                // reading it and calling ChatViewModel.addPendingAttachment
+                // at the right point, none of which exists today and isn't
+                // safe to half-build. Share (below) already covers "get
+                // this file to another app," including Mistreal itself if
+                // it's registered as a share target. Flagged as a real,
+                // separate follow-up, same treatment as the Watch Hub
+                // direct hand-off gap.
+                OutlinedButton(
+                    onClick = { com.example.mistreal_mini.util.ShareUtil.shareMedia(context, resultUri!!, isVideo = true) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Share, null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Share")
                 }
             } else {
                 if (clips.isEmpty()) {

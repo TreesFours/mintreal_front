@@ -425,7 +425,8 @@ class MainActivity : FragmentActivity() {
                                 onOpenMarket = { navController.navigate(Routes.MARKET) },
                                 onOpenReels = { navController.navigate(Routes.dashboard("reels")) },
                                 onOpenWatchHub = { navController.navigate(Routes.watchHost()) },
-                                onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) }
+                                onOpenBrowser = { url -> navController.navigate(Routes.browser(url)) },
+                                onEditInVideoEditor = { uri -> navController.navigate(Routes.videoEditor(uri.toString())) }
                             )
                         }
                         composable(Routes.SUBSCRIPTION) {
@@ -589,9 +590,14 @@ class MainActivity : FragmentActivity() {
                                 onBack = { navController.popBackStack() }
                             )
                         }
-                        composable(Routes.VIDEO_EDITOR) {
+                        composable(
+                            Routes.VIDEO_EDITOR_TEMPLATE,
+                            arguments = listOf(navArgument("initialUri") { type = NavType.StringType; nullable = true; defaultValue = null })
+                        ) { backStackEntry ->
+                            val initialUriArg = backStackEntry.arguments?.getString("initialUri")
                             com.example.mistreal_mini.ui.media.VideoEditorScreen(
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                initialUri = initialUriArg?.let { android.net.Uri.parse(it) }
                             )
                         }
                         composable(Routes.PENDING_REVIEWS) {

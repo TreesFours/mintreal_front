@@ -23,6 +23,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val NEEDS = "needs"
     const val VIDEO_EDITOR = "video_editor"
+    const val VIDEO_EDITOR_TEMPLATE = "video_editor?initialUri={initialUri}"
     const val PENDING_REVIEWS = "pending_reviews"
     const val OWNER_PROFILE_TEMPLATE =
         "owner_profile/{revieweeDeviceId}?ownerName={ownerName}&ownerPhotoUrl={ownerPhotoUrl}&businessId={businessId}"
@@ -77,6 +78,9 @@ object Routes {
 
     fun browser(url: String? = null) =
         if (url != null) "browser?url=${encode(url)}" else "browser"
+
+    fun videoEditor(initialUri: String? = null) =
+        if (initialUri != null) "video_editor?initialUri=${encode(initialUri)}" else "video_editor"
 
     fun player(videoId: String? = null) =
         if (videoId != null) "player?videoId=${encode(videoId)}" else "player"

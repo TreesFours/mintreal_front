@@ -76,7 +76,8 @@ fun ChatScreen(
     onOpenMarket: () -> Unit = {},
     onOpenReels: () -> Unit = {},
     onOpenWatchHub: () -> Unit = {},
-    onOpenBrowser: (String) -> Unit = {}
+    onOpenBrowser: (String) -> Unit = {},
+    onEditInVideoEditor: (android.net.Uri) -> Unit = {}
 ) {
     LaunchedEffect(initialProviderOverride) {
         initialProviderOverride?.let { viewModel.setProvider(it) }
@@ -640,7 +641,8 @@ fun ChatScreen(
                             // isSocialChat is true, so it's unconditional here.
                             onReplyClick = { viewModel.setReplyingTo(it) },
                             repliedToPreview = msg.replyToId?.let { id -> messages.find { it.id == id }?.content?.take(80) },
-                            onOpenBrowser = onOpenBrowser
+                            onOpenBrowser = onOpenBrowser,
+                            onEditInVideoEditor = onEditInVideoEditor
                         )
                     }
                 } else {
@@ -677,7 +679,8 @@ fun ChatScreen(
                                 coroutineScope = coroutineScope,
                                 targetLang = viewModel.defaultTranslationLang.value,
                                 onAttachmentClick = { uri, isVideo -> viewModel.openAttachmentEditor(uri, isVideo) },
-                                onOpenBrowser = onOpenBrowser
+                                onOpenBrowser = onOpenBrowser,
+                                onEditInVideoEditor = onEditInVideoEditor
                             )
                         }
                     }
