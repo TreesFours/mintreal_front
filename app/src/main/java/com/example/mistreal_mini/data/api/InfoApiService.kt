@@ -632,7 +632,16 @@ data class NovelSearchResult(
 // scans are, and 401 without a real borrow session despite a PDF being
 // LISTED in their file index. Null here means "no real download exists,"
 // not "the backend didn't check."
-data class NovelReadUrlResponse(val url: String, val pdfUrl: String? = null, val pdfSizeBytes: Long? = null)
+data class NovelReadUrlResponse(
+    val url: String,
+    val pdfUrl: String? = null,
+    val pdfSizeBytes: Long? = null,
+    // "readable" | "borrow_only" | "no_scan" -- distinguishes a freely
+    // readable scan from Archive.org's own Controlled-Digital-Lending
+    // borrow gate (same URL pattern as a real read, different outcome)
+    // and from a work with no digitized scan at all.
+    val status: String = "no_scan"
+)
 
 data class BusinessSearchResponse(
     val success: Boolean,

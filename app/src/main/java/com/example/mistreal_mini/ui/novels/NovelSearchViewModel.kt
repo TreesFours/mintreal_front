@@ -35,6 +35,19 @@ class NovelSearchViewModel @Inject constructor(
     private val _readablePdf = MutableStateFlow<Pair<String, String>?>(null) // title to pdfUrl
     val readablePdf: StateFlow<Pair<String, String>?> = _readablePdf.asStateFlow()
 
+    // Surfaced when a tapped book ISN'T freely readable, so the user sees a
+    // real explanation instead of silently landing on what looks like a
+    // broken/pointless page -- "borrow_only" (a real scan exists, gated by
+    // Archive.org's free-account borrow flow) and "no_scan" (no digitized
+    // edition exists anywhere for this work) are genuinely different, not
+    // both just "didn't work."
+    private val _unreadableNotice = MutableStateFlow<String?>(null)
+    val unreadableNotice: StateFlow<String?> = _unreadableNotice.asStateFlow()
+
+    fun consumeUnreadableNotice() {
+        _unreadableNotice.value = null
+    }
+
     fun search(query: String) {
         if (query.isBlank()) {
             _results.value = Resource.Success(emptyList())
@@ -51,8 +64,19 @@ class NovelSearchViewModel @Inject constructor(
             _openingWorkKey.value = workKey
             when (val result = infoRepository.getNovelReadUrl(workKey)) {
                 is Resource.Success -> {
-                    val (url, pdfUrl) = result.data ?: (null to null)
-                    if (pdfUrl != null) _readablePdf.value = title to pdfUrl else if (url != null) _openedUrl.value = url
+                    val data = result.data
+                    when {
+                        data == null -> {}
+                        data.pdfUrl != null -> _readablePdf.value = title to data.pdfUrl
+                        data.status == "borrow_only" -> {
+                            _unreadableNotice.value = "\"$title\" isn't freely readable — it's gated behind Archive.org's borrow system (free account, 1-hour loan). Opening its page now."
+                            _openedUrl.value = data.url
+                        }
+                        else -> {
+                            _unreadableNotice.value = "No digital scan of \"$title\" is available — showing its catalog page instead."
+                            _openedUrl.value = data.url
+                        }
+                    }
                 }
                 else -> {}
             }

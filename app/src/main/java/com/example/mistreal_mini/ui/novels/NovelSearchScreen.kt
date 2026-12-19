@@ -53,6 +53,7 @@ fun NovelSearchScreen(
     val openingWorkKey by viewModel.openingWorkKey.collectAsState()
     val openedUrl by viewModel.openedUrl.collectAsState()
     val readablePdf by viewModel.readablePdf.collectAsState()
+    val unreadableNotice by viewModel.unreadableNotice.collectAsState()
     var isSavingPdf by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -93,6 +94,13 @@ fun NovelSearchScreen(
         openedUrl?.let { url ->
             onOpenBrowser(url)
             viewModel.consumeOpenedUrl()
+        }
+    }
+
+    LaunchedEffect(unreadableNotice) {
+        unreadableNotice?.let { notice ->
+            coroutineScope.launch { snackbarHostState.showSnackbar(notice, duration = SnackbarDuration.Long) }
+            viewModel.consumeUnreadableNotice()
         }
     }
 

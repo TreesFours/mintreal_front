@@ -55,12 +55,14 @@ class InfoRepository @Inject constructor(
     suspend fun searchNovels(query: String): Resource<List<com.example.mistreal_mini.data.api.NovelSearchResult>> =
         safeApiCall("Library search failed") { Resource.Success(api.searchNovels(query)) }
 
-    // Pair.second (pdfUrl) is only non-null when the backend confirmed a
-    // genuinely open, non-lending-restricted PDF actually exists.
-    suspend fun getNovelReadUrl(workKey: String): Resource<Pair<String, String?>> =
+    // pdfUrl is only non-null when the backend confirmed a genuinely open,
+    // non-lending-restricted PDF actually exists. status distinguishes that
+    // ("readable") from Archive.org's own borrow gate ("borrow_only") and
+    // from a work with no digitized scan at all ("no_scan") -- both of the
+    // latter land on a real URL, just not one that's actually readable.
+    suspend fun getNovelReadUrl(workKey: String): Resource<com.example.mistreal_mini.data.api.NovelReadUrlResponse> =
         safeApiCall("Could not open that book") {
-            val response = api.getNovelReadUrl(workKey)
-            Resource.Success(response.url to response.pdfUrl)
+            Resource.Success(api.getNovelReadUrl(workKey))
         }
 
     // Mapped into the existing flat SocialPost shape at this boundary so
