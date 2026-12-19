@@ -528,7 +528,8 @@ class MainActivity : FragmentActivity() {
                                 // Was the disconnected BROWSER_SETTINGS
                                 // screen -- now opens the real Settings hub,
                                 // pre-expanded to the inline BROWSER section.
-                                onOpenSettings = { navController.navigate(Routes.settings(section = "BROWSER")) }
+                                onOpenSettings = { navController.navigate(Routes.settings(section = "BROWSER")) },
+                                onOpenPdf = { title, url -> navController.navigate(Routes.pdfViewer(title, url)) }
                             )
                         }
                         composable(Routes.BROWSER_SETTINGS) {

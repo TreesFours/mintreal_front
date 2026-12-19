@@ -57,6 +57,7 @@ fun BrowserScreen(
     initialUrl: String? = null,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenPdf: (title: String, url: String) -> Unit = { _, _ -> },
     viewModel: BrowserViewModel = hiltViewModel()
 ) {
     val focusManager = LocalFocusManager.current
@@ -144,7 +145,8 @@ fun BrowserScreen(
                     canGoBack = back
                     canGoForward = forward
                     if (!loading) viewModel.recordVisit(url, title)
-                }
+                },
+                onOpenPdf = onOpenPdf
             )
             if (showHome) {
                 BrowserHomePage(
@@ -274,13 +276,25 @@ private val BLOCKED_HOST_SUFFIXES = listOf(
     "adnxs.com", "mathtag.com", "quantserve.com"
 )
 
+// Plain WebView has no built-in PDF renderer at all (unlike desktop
+// Chrome) and can't play a direct link to a video FILE the way it plays an
+// embedded <video> tag on a page -- confirmed real gaps, not assumptions.
+private val VIDEO_FILE_EXTENSIONS = setOf("mp4", "webm", "mkv", "mov", "avi", "m3u8")
+
+private fun urlLooksLikeExtension(url: String, extensions: Set<String>): Boolean {
+    val path = runCatching { android.net.Uri.parse(url).path }.getOrNull() ?: return false
+    val ext = path.substringAfterLast('.', "").lowercase()
+    return ext in extensions
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun BrowserWebView(
     modifier: Modifier = Modifier,
     startUrl: String,
     onWebViewReady: (WebView) -> Unit,
-    onUrlChanged: (url: String, title: String, isLoading: Boolean, canGoBack: Boolean, canGoForward: Boolean) -> Unit
+    onUrlChanged: (url: String, title: String, isLoading: Boolean, canGoBack: Boolean, canGoForward: Boolean) -> Unit,
+    onOpenPdf: (title: String, url: String) -> Unit = { _, _ -> }
 ) {
     AndroidView(
         modifier = modifier,
@@ -295,6 +309,31 @@ private fun BrowserWebView(
                     }
                     override fun onPageFinished(view: WebView, url: String?) {
                         onUrlChanged(url ?: "", view.title ?: "", false, view.canGoBack(), view.canGoForward())
+                    }
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        val url = request.url.toString()
+                        if (urlLooksLikeExtension(url, setOf("pdf"))) {
+                            onOpenPdf(view.title?.takeIf { it.isNotBlank() } ?: "Document", url)
+                            return true
+                        }
+                        if (urlLooksLikeExtension(url, VIDEO_FILE_EXTENSIONS)) {
+                            // No in-app video player screen exists for an
+                            // arbitrary browsed URL (the editor's player is
+                            // for local/picked files, not this) -- handing
+                            // off to whatever video app the device already
+                            // has is the same thing a real mobile browser
+                            // does for a direct video-file link it can't
+                            // play inline, not a cop-out.
+                            return try {
+                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                                intent.setDataAndType(android.net.Uri.parse(url), "video/*")
+                                context.startActivity(intent)
+                                true
+                            } catch (e: Exception) {
+                                false
+                            }
+                        }
+                        return false
                     }
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                         val host = request.url.host ?: return super.shouldInterceptRequest(view, request)
