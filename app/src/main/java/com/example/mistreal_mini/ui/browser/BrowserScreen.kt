@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import java.io.ByteArrayInputStream
 
@@ -51,6 +52,9 @@ import java.io.ByteArrayInputStream
  * users browsing through our app" was an explicit ask, not a toggle.
  * History is off by default and opt-in (BrowserViewModel.saveHistoryEnabled).
  */
+/** One "soft" tab -- see BrowserScreen's own comment on why there's only ever one real WebView behind however many of these exist. */
+private data class BrowserTab(val id: String, val url: String, val title: String = "")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserScreen(
@@ -74,11 +78,56 @@ fun BrowserScreen(
     val shortcuts by viewModel.shortcuts.collectAsState()
     val saveHistoryEnabled by viewModel.saveHistoryEnabled.collectAsState()
 
+    // Tabs are "soft" -- one real WebView, switching tabs tells that same
+    // instance to load a different URL rather than keeping N live WebViews
+    // (each with its own renderer process) in memory at once. This device's
+    // own low-spec phone target is exactly why: N real parallel WebViews
+    // would be a genuine memory risk, not just a dev-machine one (see
+    // [[mistreal-dev-machine-constraints]]). The real cost: switching away
+    // and back doesn't preserve scroll position, only the URL/title --
+    // disclosed, not hidden.
+    val tabs = remember { mutableStateListOf(BrowserTab(id = "tab_0", url = initialUrl ?: "")) }
+    var activeTabId by remember { mutableStateOf("tab_0") }
+    var showTabSwitcher by remember { mutableStateOf(false) }
+    var tabCounter by remember { mutableIntStateOf(1) }
+
     LaunchedEffect(Unit) { viewModel.applyProxyFromSettings() }
 
     fun navigate(url: String) {
         showHome = false
         webViewRef?.loadUrl(url)
+    }
+
+    fun switchToTab(tabId: String) {
+        val tab = tabs.find { it.id == tabId } ?: return
+        activeTabId = tabId
+        showTabSwitcher = false
+        if (tab.url.isBlank()) {
+            showHome = true
+            addressText = ""
+        } else {
+            addressText = tab.url
+            navigate(tab.url)
+        }
+    }
+
+    fun addTab() {
+        val newTab = BrowserTab(id = "tab_${tabCounter++}", url = "")
+        tabs.add(newTab)
+        switchToTab(newTab.id)
+    }
+
+    fun closeTab(tabId: String) {
+        val index = tabs.indexOfFirst { it.id == tabId }
+        if (index == -1) return
+        tabs.removeAt(index)
+        if (tabs.isEmpty()) {
+            onBack()
+            return
+        }
+        if (activeTabId == tabId) {
+            switchToTab(tabs[index.coerceAtMost(tabs.size - 1)].id)
+        }
     }
 
     Scaffold(
@@ -105,6 +154,7 @@ fun BrowserScreen(
                     },
                     actions = {
                         IconButton(onClick = { showHome = true }) { Icon(Icons.Default.Home, contentDescription = "Home") }
+                        TextButton(onClick = { showTabSwitcher = true }) { Text("${tabs.size}") }
                         IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, contentDescription = "Browser settings") }
                     }
                 )
@@ -144,6 +194,8 @@ fun BrowserScreen(
                     isLoading = loading
                     canGoBack = back
                     canGoForward = forward
+                    val tabIndex = tabs.indexOfFirst { it.id == activeTabId }
+                    if (tabIndex != -1) tabs[tabIndex] = tabs[tabIndex].copy(url = url, title = title)
                     if (!loading) viewModel.recordVisit(url, title)
                 },
                 onOpenPdf = onOpenPdf
@@ -158,6 +210,53 @@ fun BrowserScreen(
                     onRemoveShortcut = { viewModel.removeShortcut(it) },
                     onClearHistory = { viewModel.clearHistory() }
                 )
+            }
+        }
+    }
+
+    if (showTabSwitcher) {
+        Dialog(onDismissRequest = { showTabSwitcher = false }) {
+            Surface(shape = RoundedCornerShape(16.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("${tabs.size} tab${if (tabs.size == 1) "" else "s"}", fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { addTab() }) {
+                            Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("New tab")
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                        items(tabs, key = { it.id }) { tab ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { switchToTab(tab.id) }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        tab.title.ifBlank { tab.url.ifBlank { "New tab" } },
+                                        fontWeight = if (tab.id == activeTabId) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1
+                                    )
+                                    if (tab.url.isNotBlank()) {
+                                        Text(tab.url, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                    }
+                                }
+                                IconButton(onClick = { closeTab(tab.id) }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Close tab")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
