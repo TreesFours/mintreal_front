@@ -32,6 +32,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -65,7 +66,11 @@ fun BrowserScreen(
     viewModel: BrowserViewModel = hiltViewModel()
 ) {
     val focusManager = LocalFocusManager.current
-    var addressText by remember { mutableStateOf(initialUrl ?: "") }
+    // TextFieldValue (not plain String) so focus can select-all the
+    // existing text, same as a normal mobile browser's address bar --
+    // tapping it used to drop the cursor mid-text with nothing selected,
+    // making it awkward to just type a fresh URL over the old one.
+    var addressText by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initialUrl ?: "")) }
     var currentUrl by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
@@ -104,9 +109,9 @@ fun BrowserScreen(
         showTabSwitcher = false
         if (tab.url.isBlank()) {
             showHome = true
-            addressText = ""
+            addressText = androidx.compose.ui.text.input.TextFieldValue("")
         } else {
-            addressText = tab.url
+            addressText = androidx.compose.ui.text.input.TextFieldValue(tab.url)
             navigate(tab.url)
         }
     }
@@ -138,14 +143,18 @@ fun BrowserScreen(
                         OutlinedTextField(
                             value = addressText,
                             onValueChange = { addressText = it },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().onFocusChanged { focusState ->
+                                if (focusState.isFocused) {
+                                    addressText = addressText.copy(selection = androidx.compose.ui.text.TextRange(0, addressText.text.length))
+                                }
+                            },
                             singleLine = true,
                             placeholder = { Text("Search or enter address") },
                             leadingIcon = { Icon(Icons.Default.Search, null) },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(onGo = {
                                 focusManager.clearFocus()
-                                navigate(resolveAddressBarInput(addressText))
+                                navigate(resolveAddressBarInput(addressText.text))
                             })
                         )
                     },
@@ -190,7 +199,7 @@ fun BrowserScreen(
                 onWebViewReady = { webViewRef = it },
                 onUrlChanged = { url, title, loading, back, forward ->
                     currentUrl = url
-                    addressText = url
+                    addressText = androidx.compose.ui.text.input.TextFieldValue(url)
                     isLoading = loading
                     canGoBack = back
                     canGoForward = forward
@@ -205,7 +214,7 @@ fun BrowserScreen(
                     history = history,
                     shortcuts = shortcuts,
                     saveHistoryEnabled = saveHistoryEnabled,
-                    onNavigate = { url -> addressText = url; navigate(url) },
+                    onNavigate = { url -> addressText = androidx.compose.ui.text.input.TextFieldValue(url); navigate(url) },
                     onAddShortcut = { showAddShortcut = true },
                     onRemoveShortcut = { viewModel.removeShortcut(it) },
                     onClearHistory = { viewModel.clearHistory() }
