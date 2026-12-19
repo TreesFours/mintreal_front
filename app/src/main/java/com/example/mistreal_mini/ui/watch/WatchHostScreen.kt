@@ -66,6 +66,14 @@ fun WatchHostScreen(
         if (incomingFileCompleted != null) receiveAnimTrigger++
     }
     var isRequesting by remember { mutableStateOf(false) }
+    // The system screen-capture prompt that fires right after this button
+    // is Android's own dialog (MediaProjectionManager.createScreenCaptureIntent()
+    // is the one and only API for any screen capture, live-cast or
+    // recorded, and its wording -- often "record or cast" -- is owned by
+    // the OS, not this app). Confirmed via live testing this read as the
+    // app wrongly asking to screen-RECORD when it's actually a live
+    // BROADCAST -- this explainer sets the right expectation first.
+    var showScreenCaptureExplainer by remember { mutableStateOf(false) }
     var selectedMediaMode by remember { mutableStateOf("screen") } // "screen", "media", "earthcam"
     var selectedMediaUri by remember { mutableStateOf<Uri?>(null) }
     var selectedMediaIsVideo by remember { mutableStateOf(true) }
@@ -212,13 +220,7 @@ fun WatchHostScreen(
 
                 Spacer(modifier = Modifier.height(28.dp))
                 Button(
-                    onClick = {
-                        isRequesting = true
-                        val nearbyPermissions = nearbyRuntimePermissions()
-                        if (nearbyPermissions.isNotEmpty()) nearbyPermissionLauncher.launch(nearbyPermissions)
-                        val manager = context.getSystemService(MediaProjectionManager::class.java)
-                        launcher.launch(manager.createScreenCaptureIntent())
-                    },
+                    onClick = { showScreenCaptureExplainer = true },
                     enabled = !isRequesting,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(12.dp)
@@ -226,6 +228,31 @@ fun WatchHostScreen(
                     Icon(Icons.Default.CellTower, null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(if (isRequesting) "Initializing Stream..." else "Start Dual-Transport Broadcast")
+                }
+                if (showScreenCaptureExplainer) {
+                    AlertDialog(
+                        onDismissRequest = { showScreenCaptureExplainer = false },
+                        title = { Text("One more step") },
+                        text = {
+                            Text(
+                                "Android will ask to record or cast your screen next — that's its own standard permission prompt, not a mistake. " +
+                                    "Broadcast only streams live to your viewers; nothing is saved or recorded on your device."
+                            )
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                showScreenCaptureExplainer = false
+                                isRequesting = true
+                                val nearbyPermissions = nearbyRuntimePermissions()
+                                if (nearbyPermissions.isNotEmpty()) nearbyPermissionLauncher.launch(nearbyPermissions)
+                                val manager = context.getSystemService(MediaProjectionManager::class.java)
+                                launcher.launch(manager.createScreenCaptureIntent())
+                            }) { Text("Continue") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showScreenCaptureExplainer = false }) { Text("Cancel") }
+                        }
+                    )
                 }
             } else {
                 Text("Live Broadcast Active — Share Code:")
