@@ -50,19 +50,43 @@ class PlayerViewModel @Inject constructor(
     private val _searchQuery = mutableStateOf("")
     val searchQuery: State<String> = _searchQuery
 
+    // Real, user-driven search.list results -- only populated when
+    // searchYoutubeLive() is explicitly called (e.g. on search-submit, not
+    // per keystroke), since it costs real shared quota
+    // (youtubeService.ts). Merged into filteredVideos below, deduped
+    // against anything already in the free local/cached set.
+    private val _liveYoutubeResults = mutableStateOf<List<SocialPost>>(emptyList())
+    private val _isSearchingLive = mutableStateOf(false)
+    val isSearchingLive: State<Boolean> = _isSearchingLive
+
     val filteredVideos: List<SocialPost>
         get() {
             val query = _searchQuery.value.trim()
             if (query.isBlank()) return _videos.value
-            // Free, zero-quota search over everything already loaded
-            // (local media + the cached curated YouTube set) -- live
-            // YouTube search.list costs 100 quota units per call against a
-            // 10,000/day app-wide cap (youtubeService.ts), so this stays a
-            // local filter rather than a live network search.
-            return _videos.value.filter {
+            // Free, zero-quota first pass over everything already loaded
+            // (local media + the cached curated YouTube set).
+            val localMatches = _videos.value.filter {
                 it.content.contains(query, ignoreCase = true) || it.author.contains(query, ignoreCase = true)
             }
+            return (localMatches + _liveYoutubeResults.value).distinctBy { it.id }
         }
+
+    /** Explicit live YouTube search (real search.list call, real quota cost) -- call on search-submit, not on every keystroke. */
+    fun searchYoutubeLive() {
+        val query = _searchQuery.value.trim()
+        if (query.isBlank()) {
+            _liveYoutubeResults.value = emptyList()
+            return
+        }
+        viewModelScope.launch {
+            _isSearchingLive.value = true
+            when (val result = infoRepository.searchYoutubeLive(query)) {
+                is com.example.mistreal_mini.data.Resource.Success -> _liveYoutubeResults.value = result.data ?: emptyList()
+                else -> {}
+            }
+            _isSearchingLive.value = false
+        }
+    }
 
     init {
         refresh()

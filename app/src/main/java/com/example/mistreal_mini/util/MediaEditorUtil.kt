@@ -36,6 +36,17 @@ import kotlin.coroutines.resume
 /** A decorative emoji dragged onto a static image in [com.example.mistreal_mini.ui.chat.components.AttachmentEditorDialog]'s sticker tool — [fx]/[fy] are 0f..1f fractions of the image, same convention as crop/region coordinates elsewhere in this file. */
 data class PlacedSticker(val emoji: String, val fx: Float, val fy: Float, val scale: Float = 1f)
 
+/** A draggable text caption with a time window -- same fx/fy convention as [PlacedSticker], plus [startMs]/[endMs] (relative to the clip) controlling when it's actually visible, since unlike a sticker it isn't meant to be on screen for the whole clip. */
+data class PlacedTextOverlay(
+    val text: String,
+    val fx: Float,
+    val fy: Float,
+    val scale: Float = 1f,
+    val colorArgb: Int = android.graphics.Color.WHITE,
+    val startMs: Long,
+    val endMs: Long
+)
+
 /** General-purpose decorative stickers for the editor's drag-to-place tool — deliberately not tied to face tracking (contrast [com.example.mistreal_mini.ui.camera.ar.AR_STICKER_CATALOG], which anchors to a live tracked face), so any future image/video surface can reuse this same list. */
 val STICKER_EMOJI_CHOICES = listOf(
     "😂", "😍", "🔥", "💯", "✨", "❤️", "👑", "🎉",
@@ -343,6 +354,81 @@ object MediaEditorUtil {
             }
         }
 
+    /**
+     * Same OverlayEffect/BitmapOverlay plumbing as [applyStickersToVideo],
+     * but time-varying: unlike a sticker (one static bitmap reused every
+     * frame), each caption is only drawn while the frame's own
+     * presentationTimeUs falls in that caption's [startMs, endMs] window --
+     * the same per-frame redraw-and-check shape util/ar/VideoFilterBaker.kt
+     * already uses for its time-gated face tracking, applied here to a
+     * simple time-range check instead.
+     */
+    suspend fun applyTextOverlaysToVideo(context: Context, sourceUri: Uri, overlays: List<PlacedTextOverlay>): Uri? =
+        withContext(Dispatchers.Main) {
+            if (overlays.isEmpty()) return@withContext sourceUri
+            try {
+                val retriever = MediaMetadataRetriever()
+                val frame = try {
+                    retriever.setDataSource(context, sourceUri)
+                    retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST)
+                } finally {
+                    retriever.release()
+                }
+                if (frame == null) return@withContext null
+
+                val canvasBitmap = frame.copy(Bitmap.Config.ARGB_8888, true)
+                val canvas = android.graphics.Canvas(canvasBitmap)
+
+                val overlay = object : BitmapOverlay() {
+                    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+                        val presentationMs = presentationTimeUs / 1000
+                        canvasBitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+                        for (textOverlay in overlays) {
+                            if (presentationMs < textOverlay.startMs || presentationMs > textOverlay.endMs) continue
+                            val paint = android.graphics.Paint().apply {
+                                color = textOverlay.colorArgb
+                                textSize = canvasBitmap.width * 0.06f * textOverlay.scale
+                                textAlign = android.graphics.Paint.Align.CENTER
+                                isAntiAlias = true
+                                setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK)
+                            }
+                            val metrics = paint.fontMetrics
+                            val x = textOverlay.fx * canvasBitmap.width
+                            val y = textOverlay.fy * canvasBitmap.height - (metrics.ascent + metrics.descent) / 2f
+                            canvas.drawText(textOverlay.text, x, y, paint)
+                        }
+                        return canvasBitmap
+                    }
+                }
+
+                val outputFile = File(context.cacheDir, "video_text_${System.currentTimeMillis()}.mp4")
+                val editedMediaItem = EditedMediaItem.Builder(MediaItem.fromUri(sourceUri))
+                    .setEffects(Effects(emptyList(), listOf(OverlayEffect(com.google.common.collect.ImmutableList.of(overlay)))))
+                    .build()
+
+                suspendCancellableCoroutine<Uri?> { continuation ->
+                    val transformer = Transformer.Builder(context)
+                        .addListener(object : Transformer.Listener {
+                            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                if (continuation.isActive) {
+                                    continuation.resume(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile))
+                                }
+                            }
+                            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                                Timber.e(exportException, "Video text overlay bake failed")
+                                if (continuation.isActive) continuation.resume(null)
+                            }
+                        })
+                        .build()
+                    transformer.start(editedMediaItem, outputFile.absolutePath)
+                    continuation.invokeOnCancellation { transformer.cancel() }
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "applyTextOverlaysToVideo failed for %s", sourceUri)
+                null
+            }
+        }
+
     /** [normalizedRect] fields are 0f..1f fractions of the source image's width/height. */
     suspend fun cropImage(context: Context, sourceUri: Uri, normalizedRect: RectF): Uri? =
         withContext(Dispatchers.IO) {
@@ -363,6 +449,98 @@ object MediaEditorUtil {
                 null
             }
         }
+
+    /**
+     * Real video crop via Media3's `Crop` effect, applied in the same
+     * Transformer pass as trimVideo/compressVideo rather than any new
+     * pipeline. [normalizedRect] uses the exact same convention as
+     * cropImage above (0f..1f, top-left origin) so the same CropEditor UI
+     * can drive both. Converted to Crop's normalized-device-coordinate
+     * system (-1f..1f, Y axis flipped — NDC "top" is +1, screen-space top
+     * is y=0).
+     */
+    suspend fun cropVideo(context: Context, sourceUri: Uri, normalizedRect: RectF): Uri? =
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { continuation ->
+                val outputFile = File(context.cacheDir, "crop_video_${System.currentTimeMillis()}.mp4")
+                val ndcLeft = normalizedRect.left * 2f - 1f
+                val ndcRight = normalizedRect.right * 2f - 1f
+                val ndcTop = 1f - normalizedRect.top * 2f
+                val ndcBottom = 1f - normalizedRect.bottom * 2f
+
+                val editedMediaItem = EditedMediaItem.Builder(MediaItem.fromUri(sourceUri))
+                    .setEffects(Effects(emptyList(), listOf(androidx.media3.effect.Crop(ndcLeft, ndcRight, ndcBottom, ndcTop))))
+                    .build()
+
+                val transformer = Transformer.Builder(context)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            if (continuation.isActive) {
+                                continuation.resume(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile))
+                            }
+                        }
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            Timber.e(exportException, "Video crop failed")
+                            if (continuation.isActive) continuation.resume(null)
+                        }
+                    })
+                    .build()
+
+                transformer.start(editedMediaItem, outputFile.absolutePath)
+                continuation.invokeOnCancellation { transformer.cancel() }
+            }
+        }
+
+    enum class VideoFilterPreset { NONE, BLACK_AND_WHITE, SEPIA, VIVID, COOL, WARM }
+
+    // Standard, well-known sepia transform matrix (public domain, the same
+    // coefficients used across most image/video editing tools) — not
+    // invented here.
+    private val SEPIA_MATRIX = floatArrayOf(
+        0.393f, 0.769f, 0.189f, 0f,
+        0.349f, 0.686f, 0.168f, 0f,
+        0.272f, 0.534f, 0.131f, 0f,
+        0f, 0f, 0f, 1f
+    )
+
+    private fun effectForPreset(preset: VideoFilterPreset): androidx.media3.common.Effect? = when (preset) {
+        VideoFilterPreset.NONE -> null
+        VideoFilterPreset.BLACK_AND_WHITE -> androidx.media3.effect.RgbFilter.createGrayscaleFilter()
+        VideoFilterPreset.SEPIA -> object : androidx.media3.effect.RgbMatrix {
+            override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean) = SEPIA_MATRIX
+        }
+        VideoFilterPreset.VIVID -> androidx.media3.effect.HslAdjustment.Builder().adjustSaturation(0.5f).build()
+        VideoFilterPreset.COOL -> androidx.media3.effect.RgbAdjustment.Builder().setBlueScale(1.25f).setRedScale(0.85f).build()
+        VideoFilterPreset.WARM -> androidx.media3.effect.RgbAdjustment.Builder().setRedScale(1.25f).setBlueScale(0.85f).build()
+    }
+
+    /** Applies one of [VideoFilterPreset]'s fixed color presets to the whole clip, same Transformer pass as crop/trim. NONE is a no-op that returns [sourceUri] unchanged. */
+    suspend fun applyColorFilterToVideo(context: Context, sourceUri: Uri, preset: VideoFilterPreset): Uri? {
+        val effect = effectForPreset(preset) ?: return sourceUri
+        return withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { continuation ->
+                val outputFile = File(context.cacheDir, "filter_${System.currentTimeMillis()}.mp4")
+                val editedMediaItem = EditedMediaItem.Builder(MediaItem.fromUri(sourceUri))
+                    .setEffects(Effects(emptyList(), listOf(effect)))
+                    .build()
+                val transformer = Transformer.Builder(context)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            if (continuation.isActive) {
+                                continuation.resume(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile))
+                            }
+                        }
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            Timber.e(exportException, "Video color filter failed")
+                            if (continuation.isActive) continuation.resume(null)
+                        }
+                    })
+                    .build()
+                transformer.start(editedMediaItem, outputFile.absolutePath)
+                continuation.invokeOnCancellation { transformer.cancel() }
+            }
+        }
+    }
 
     /**
      * Rasterizes freehand pencil strokes onto a copy of the FULL source image
@@ -741,6 +919,50 @@ object MediaEditorUtil {
 
                 transformer.start(composition, outputFile.absolutePath)
 
+                continuation.invokeOnCancellation { transformer.cancel() }
+            }
+        }
+
+    /**
+     * Combines still images into one real video file -- straight cuts only
+     * (no Ken Burns pan/zoom in this version, flagged as a real future
+     * enhancement rather than attempted here). Media3 Transformer supports
+     * an image MediaItem directly via setImageDurationMs -- same
+     * EditedMediaItemSequence/Composition/Transformer shape as
+     * combineVideos above, just with image MediaItems instead of video ones.
+     */
+    suspend fun imagesToVideo(context: Context, imageUris: List<Uri>, perImageDurationMs: Long = 2500L): Uri? =
+        withContext(Dispatchers.Main) {
+            if (imageUris.isEmpty()) return@withContext null
+            suspendCancellableCoroutine { continuation ->
+                val outputFile = File(context.cacheDir, "slideshow_${System.currentTimeMillis()}.mp4")
+
+                val items = imageUris.map { uri ->
+                    val imageItem = MediaItem.Builder().setUri(uri).setImageDurationMs(perImageDurationMs).build()
+                    EditedMediaItem.Builder(imageItem).setFrameRate(30).build()
+                }
+                val composition = androidx.media3.transformer.Composition.Builder(
+                    androidx.media3.transformer.EditedMediaItemSequence(items)
+                ).build()
+
+                val transformer = Transformer.Builder(context)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            if (continuation.isActive) {
+                                continuation.resume(
+                                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile)
+                                )
+                            }
+                        }
+
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            Timber.e(exportException, "Images-to-video failed")
+                            if (continuation.isActive) continuation.resume(null)
+                        }
+                    })
+                    .build()
+
+                transformer.start(composition, outputFile.absolutePath)
                 continuation.invokeOnCancellation { transformer.cancel() }
             }
         }

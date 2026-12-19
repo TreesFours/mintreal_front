@@ -139,12 +139,28 @@ fun PlayerScreen(
                         }
                     }
                 }
+                val isSearchingLive by viewModel.isSearchingLive
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { viewModel.onSearchQueryChange(it) },
                     label = { Text("Search videos & music") },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = {
+                        // Typing alone only filters what's already loaded
+                        // (free). Tapping this also runs a real live
+                        // YouTube search (search.list, real quota cost) --
+                        // explicit, not on every keystroke.
+                        if (isSearchingLive) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { viewModel.searchYoutubeLive() }) {
+                                Icon(Icons.Default.Search, contentDescription = "Search YouTube live")
+                            }
+                        }
+                    },
                     singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { viewModel.searchYoutubeLive() }),
                     modifier = Modifier.fillMaxWidth().padding(16.dp)
                 )
                 TabRow(selectedTabIndex = selectedTab) {

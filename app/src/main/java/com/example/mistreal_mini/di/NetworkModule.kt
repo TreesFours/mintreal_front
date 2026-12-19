@@ -185,6 +185,12 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    fun provideStockVideoApiService(retrofit: Retrofit): com.example.mistreal_mini.data.api.StockVideoApiService {
+        return retrofit.create(com.example.mistreal_mini.data.api.StockVideoApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
     fun provideCloudStorageApiService(retrofit: Retrofit): com.example.mistreal_mini.data.api.CloudStorageApiService {
         return retrofit.create(com.example.mistreal_mini.data.api.CloudStorageApiService::class.java)
     }

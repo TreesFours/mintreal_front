@@ -97,6 +97,27 @@ class InfoRepository @Inject constructor(
         }
     }
 
+    /** Real search.list-backed search, only called when the user explicitly searches (costs real shared API quota) -- the free cached feed above stays the zero-cost default. */
+    suspend fun searchYoutubeLive(query: String): Resource<List<com.example.mistreal_mini.data.model.SocialPost>> = safeApiCall("YouTube search error") {
+        val response = api.searchYoutubeLive(query)
+        if (!response.success) return@safeApiCall Resource.Error(response.error ?: "YouTube search failed")
+        Resource.Success(response.items.map { v ->
+            com.example.mistreal_mini.data.model.SocialPost(
+                id = "youtube_${v.videoId}",
+                platform = "youtube",
+                author = v.channelTitle ?: "YouTube",
+                content = v.title,
+                timestamp = java.time.Instant.now().toString(),
+                type = "post",
+                imageUrl = v.thumbnailUrl,
+                sourceUrl = "youtube://${v.videoId}",
+                platformIcon = "▶️",
+                platformColor = "#FF0000",
+                platformDisplayName = "YouTube"
+            )
+        })
+    }
+
     suspend fun setCommunityFeedPreferences(platforms: List<String>) {
         try {
             val firebaseUid = authRepository.currentUser?.uid

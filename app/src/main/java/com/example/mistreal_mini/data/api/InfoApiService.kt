@@ -41,6 +41,9 @@ interface InfoApiService {
     @GET("api/feed/youtube")
     suspend fun getYoutubeVideos(): YoutubeFeedResponse
 
+    @GET("api/feed/youtube/search")
+    suspend fun searchYoutubeLive(@Query("q") query: String): YoutubeSearchResponse
+
     @GET("api/intel/location-photo")
     suspend fun getLocationPhoto(
         @Query("label") label: String,
@@ -534,6 +537,20 @@ data class YoutubeVideoResponse(
 data class YoutubeFeedResponse(
     val success: Boolean,
     val videos: List<YoutubeVideoResponse> = emptyList(),
+    val error: String? = null
+)
+
+/** Real search.list-backed result -- separate shape from the cached feed above since it's a different, smaller field set and costs real shared API quota per call. */
+data class YoutubeSearchResultItem(
+    val videoId: String,
+    val title: String,
+    val thumbnailUrl: String? = null,
+    val channelTitle: String? = null
+)
+
+data class YoutubeSearchResponse(
+    val success: Boolean,
+    val items: List<YoutubeSearchResultItem> = emptyList(),
     val error: String? = null
 )
 
