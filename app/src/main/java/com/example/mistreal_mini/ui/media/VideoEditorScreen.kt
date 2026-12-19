@@ -1,8 +1,10 @@
 package com.example.mistreal_mini.ui.media
 
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -20,6 +22,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +48,7 @@ private data class EditorClip(
     val filterPreset: MediaEditorUtil.VideoFilterPreset = MediaEditorUtil.VideoFilterPreset.NONE,
     val stickers: List<com.example.mistreal_mini.util.PlacedSticker> = emptyList(),
     val textOverlays: List<com.example.mistreal_mini.util.PlacedTextOverlay> = emptyList(),
+    val imageOverlays: List<com.example.mistreal_mini.util.PlacedImageOverlay> = emptyList(),
     val audioUri: Uri? = null,
     val audioReplace: Boolean = true
 )
@@ -104,6 +110,7 @@ fun VideoEditorScreen(onBack: () -> Unit, initialUri: Uri? = null) {
     var filterTarget by remember { mutableStateOf<EditorClip?>(null) }
     var stickerTarget by remember { mutableStateOf<EditorClip?>(null) }
     var textTarget by remember { mutableStateOf<EditorClip?>(null) }
+    var imageOverlayTarget by remember { mutableStateOf<EditorClip?>(null) }
     var audioTarget by remember { mutableStateOf<EditorClip?>(null) }
     var showStockSearch by remember { mutableStateOf(false) }
     var showPhotosToVideo by remember { mutableStateOf(false) }
@@ -209,6 +216,7 @@ fun VideoEditorScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                                 onFilter = { filterTarget = clip },
                                 onStickers = { stickerTarget = clip },
                                 onText = { textTarget = clip },
+                                onImage = { imageOverlayTarget = clip },
                                 onAudio = { audioTarget = clip },
                                 onRemove = { clips.removeAt(index) }
                             )
@@ -266,6 +274,10 @@ fun VideoEditorScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                                         if (clip.textOverlays.isNotEmpty()) {
                                             processingStep = "Adding text…"
                                             current = MediaEditorUtil.applyTextOverlaysToVideo(context, current, clip.textOverlays) ?: current
+                                        }
+                                        if (clip.imageOverlays.isNotEmpty()) {
+                                            processingStep = "Inserting images…"
+                                            current = MediaEditorUtil.applyImageOverlaysToVideo(context, current, clip.imageOverlays) ?: current
                                         }
                                         if (clip.audioUri != null) {
                                             processingStep = "Adding audio…"
@@ -388,6 +400,21 @@ fun VideoEditorScreen(onBack: () -> Unit, initialUri: Uri? = null) {
         }
     }
 
+    imageOverlayTarget?.let { clip ->
+        Dialog(onDismissRequest = { imageOverlayTarget = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(modifier = Modifier.fillMaxSize(), color = Color.Black) {
+                ClipImageOverlayEditor(
+                    clip = clip,
+                    onCancel = { imageOverlayTarget = null },
+                    onConfirm = { overlays ->
+                        replaceClip(clip, clip.copy(imageOverlays = overlays))
+                        imageOverlayTarget = null
+                    }
+                )
+            }
+        }
+    }
+
     audioTarget?.let { clip ->
         ClipAudioDialog(
             onDismiss = { audioTarget = null },
@@ -439,6 +466,7 @@ private fun ClipRow(
     onFilter: () -> Unit,
     onStickers: () -> Unit,
     onText: () -> Unit,
+    onImage: () -> Unit,
     onAudio: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -471,6 +499,7 @@ private fun ClipRow(
                     if (clip.filterPreset != MediaEditorUtil.VideoFilterPreset.NONE) "Filter" else null,
                     if (clip.stickers.isNotEmpty()) "Stickers" else null,
                     if (clip.textOverlays.isNotEmpty()) "Text" else null,
+                    if (clip.imageOverlays.isNotEmpty()) "Image" else null,
                     if (clip.audioUri != null) "Audio" else null
                 ).joinToString(" · ")
                 if (editsApplied.isNotEmpty()) {
@@ -485,6 +514,7 @@ private fun ClipRow(
                     DropdownMenuItem(text = { Text("Filter") }, leadingIcon = { Icon(Icons.Default.FilterVintage, null) }, onClick = { showEditMenu = false; onFilter() })
                     DropdownMenuItem(text = { Text("Stickers") }, leadingIcon = { Icon(Icons.Default.EmojiEmotions, null) }, onClick = { showEditMenu = false; onStickers() })
                     DropdownMenuItem(text = { Text("Text") }, leadingIcon = { Icon(Icons.Default.TextFields, null) }, onClick = { showEditMenu = false; onText() })
+                    DropdownMenuItem(text = { Text("Image") }, leadingIcon = { Icon(Icons.Default.Image, null) }, onClick = { showEditMenu = false; onImage() })
                     DropdownMenuItem(text = { Text("Audio") }, leadingIcon = { Icon(Icons.Default.MusicNote, null) }, onClick = { showEditMenu = false; onAudio() })
                 }
             }
@@ -745,6 +775,128 @@ private fun ClipTextOverlayEditor(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Add caption") }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                TextButton(onClick = onCancel) { Text("Cancel", color = Color.Gray) }
+                Button(onClick = { onConfirm(overlays) }) { Text("Apply") }
+            }
+        }
+    }
+}
+
+/**
+ * Inserts a picked, optionally-cropped IMAGE onto the video -- different
+ * from stickers (fixed emoji) and from "Photos to video" (converts stills
+ * into their own new video; this overlays one onto an EXISTING clip, same
+ * drag-to-place + time-window pattern as [ClipTextOverlayEditor], just
+ * with a picked picture instead of typed text.
+ */
+@Composable
+private fun ClipImageOverlayEditor(
+    clip: EditorClip,
+    onCancel: () -> Unit,
+    onConfirm: (List<com.example.mistreal_mini.util.PlacedImageOverlay>) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val duration = clip.durationMs.coerceAtLeast(1L)
+    var overlays by remember { mutableStateOf(clip.imageOverlays) }
+    var boxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    var pickedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var cropPreset by remember { mutableStateOf(CropPreset.FULL) }
+    var newRange by remember { mutableStateOf(0f..1f) }
+    var isCropping by remember { mutableStateOf(false) }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        pickedImageUri = uri
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { boxSize = it }) {
+            VideoPlayer(videoUrl = clip.uri.toString(), modifier = Modifier.fillMaxSize())
+            overlays.forEachIndexed { index, overlay ->
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.graphics.painter.BitmapPainter(
+                        remember(overlay.imageUri) {
+                            context.contentResolver.openInputStream(overlay.imageUri)?.use {
+                                BitmapFactory.decodeStream(it)
+                            }?.asImageBitmap() ?: androidx.compose.ui.graphics.ImageBitmap(1, 1)
+                        }
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size((80 * overlay.scale).dp)
+                        .offset {
+                            androidx.compose.ui.unit.IntOffset(
+                                (overlay.fx * boxSize.width).toInt(),
+                                (overlay.fy * boxSize.height).toInt()
+                            )
+                        }
+                        .pointerInput(index) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                if (boxSize.width <= 0 || boxSize.height <= 0) return@detectDragGestures
+                                overlays = overlays.toMutableList().also { list ->
+                                    if (index >= list.size) return@also
+                                    val current = list[index]
+                                    list[index] = current.copy(
+                                        fx = (current.fx + dragAmount.x / boxSize.width).coerceIn(0f, 1f),
+                                        fy = (current.fy + dragAmount.y / boxSize.height).coerceIn(0f, 1f)
+                                    )
+                                }
+                            }
+                        }
+                        .pointerInput(index) {
+                            detectTapGestures(onLongPress = {
+                                overlays = overlays.toMutableList().also { if (index < it.size) it.removeAt(index) }
+                            })
+                        }
+                )
+            }
+        }
+        Column(modifier = Modifier.padding(16.dp)) {
+            OutlinedButton(onClick = { imagePickerLauncher.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+                Text(pickedImageUri?.lastPathSegment ?: "Pick an image")
+            }
+            if (pickedImageUri != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Crop before inserting (optional)", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CropPreset.entries.forEach { preset ->
+                        FilterChip(selected = cropPreset == preset, onClick = { cropPreset = preset }, label = { Text(preset.label) })
+                    }
+                }
+                Text(
+                    "Shown from ${formatMs((newRange.start * duration).toLong())} to ${formatMs((newRange.endInclusive * duration).toLong())}",
+                    color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp)
+                )
+                RangeSlider(value = newRange, onValueChange = { newRange = it }, valueRange = 0f..1f)
+                Button(
+                    enabled = !isCropping,
+                    onClick = {
+                        val uri = pickedImageUri ?: return@Button
+                        scope.launch {
+                            isCropping = true
+                            val finalUri = cropRectForPreset(cropPreset)?.let { rect ->
+                                withContext(Dispatchers.IO) { MediaEditorUtil.cropImage(context, uri, rect) }
+                            } ?: uri
+                            overlays = overlays + com.example.mistreal_mini.util.PlacedImageOverlay(
+                                imageUri = finalUri, fx = 0.3f, fy = 0.3f,
+                                startMs = (newRange.start * duration).toLong(),
+                                endMs = (newRange.endInclusive * duration).toLong()
+                            )
+                            pickedImageUri = null
+                            isCropping = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isCropping) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text("Add image")
+                }
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)

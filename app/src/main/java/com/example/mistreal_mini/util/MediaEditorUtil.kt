@@ -36,6 +36,16 @@ import kotlin.coroutines.resume
 /** A decorative emoji dragged onto a static image in [com.example.mistreal_mini.ui.chat.components.AttachmentEditorDialog]'s sticker tool — [fx]/[fy] are 0f..1f fractions of the image, same convention as crop/region coordinates elsewhere in this file. */
 data class PlacedSticker(val emoji: String, val fx: Float, val fy: Float, val scale: Float = 1f)
 
+/** A picked (optionally pre-cropped) image inserted onto the video -- same fx/fy/time-window convention as [PlacedTextOverlay], but [imageUri] instead of text. Different from both [PlacedSticker] (a fixed emoji, not an arbitrary picked image) and [imagesToVideo] (which converts stills INTO their own video, not an overlay on an existing one). */
+data class PlacedImageOverlay(
+    val imageUri: Uri,
+    val fx: Float,
+    val fy: Float,
+    val scale: Float = 1f,
+    val startMs: Long,
+    val endMs: Long
+)
+
 /** A draggable text caption with a time window -- same fx/fy convention as [PlacedSticker], plus [startMs]/[endMs] (relative to the clip) controlling when it's actually visible, since unlike a sticker it isn't meant to be on screen for the whole clip. */
 data class PlacedTextOverlay(
     val text: String,
@@ -425,6 +435,89 @@ object MediaEditorUtil {
                 }
             } catch (e: Exception) {
                 Timber.e(e, "applyTextOverlaysToVideo failed for %s", sourceUri)
+                null
+            }
+        }
+
+    /**
+     * Inserts a picked image onto the video (not a sticker emoji, not a
+     * full image-to-video slideshow -- an arbitrary picture placed on top
+     * of an existing clip, with its own time window). Same time-gated
+     * BitmapOverlay shape as [applyTextOverlaysToVideo]; each overlay's
+     * source bitmap is decoded once up front, not per frame.
+     */
+    suspend fun applyImageOverlaysToVideo(context: Context, sourceUri: Uri, overlays: List<PlacedImageOverlay>): Uri? =
+        withContext(Dispatchers.Main) {
+            if (overlays.isEmpty()) return@withContext sourceUri
+            try {
+                val retriever = MediaMetadataRetriever()
+                val frame = try {
+                    retriever.setDataSource(context, sourceUri)
+                    retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST)
+                } finally {
+                    retriever.release()
+                }
+                if (frame == null) return@withContext null
+
+                val canvasBitmap = frame.copy(Bitmap.Config.ARGB_8888, true)
+                val canvas = android.graphics.Canvas(canvasBitmap)
+
+                // Decoded once, reused every frame -- overlays don't change
+                // appearance over time, only their visibility window.
+                val decodedBitmaps: Map<PlacedImageOverlay, Bitmap?> = overlays.associateWith { overlay ->
+                    try {
+                        context.contentResolver.openInputStream(overlay.imageUri)?.use { BitmapFactory.decodeStream(it) }
+                    } catch (e: Exception) {
+                        Timber.w(e, "Couldn't decode image overlay %s", overlay.imageUri)
+                        null
+                    }
+                }
+
+                val overlay = object : BitmapOverlay() {
+                    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+                        val presentationMs = presentationTimeUs / 1000
+                        canvasBitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+                        for (imageOverlay in overlays) {
+                            if (presentationMs < imageOverlay.startMs || presentationMs > imageOverlay.endMs) continue
+                            val sourceBitmap = decodedBitmaps[imageOverlay] ?: continue
+                            val targetWidth = (canvasBitmap.width * 0.3f * imageOverlay.scale).toInt().coerceAtLeast(1)
+                            val targetHeight = (targetWidth.toFloat() / sourceBitmap.width * sourceBitmap.height).toInt().coerceAtLeast(1)
+                            val destRect = android.graphics.Rect(
+                                (imageOverlay.fx * canvasBitmap.width).toInt(),
+                                (imageOverlay.fy * canvasBitmap.height).toInt(),
+                                (imageOverlay.fx * canvasBitmap.width).toInt() + targetWidth,
+                                (imageOverlay.fy * canvasBitmap.height).toInt() + targetHeight
+                            )
+                            canvas.drawBitmap(sourceBitmap, null, destRect, null)
+                        }
+                        return canvasBitmap
+                    }
+                }
+
+                val outputFile = File(context.cacheDir, "video_image_overlay_${System.currentTimeMillis()}.mp4")
+                val editedMediaItem = EditedMediaItem.Builder(MediaItem.fromUri(sourceUri))
+                    .setEffects(Effects(emptyList(), listOf(OverlayEffect(com.google.common.collect.ImmutableList.of(overlay)))))
+                    .build()
+
+                suspendCancellableCoroutine<Uri?> { continuation ->
+                    val transformer = Transformer.Builder(context)
+                        .addListener(object : Transformer.Listener {
+                            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                                if (continuation.isActive) {
+                                    continuation.resume(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile))
+                                }
+                            }
+                            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                                Timber.e(exportException, "Video image overlay bake failed")
+                                if (continuation.isActive) continuation.resume(null)
+                            }
+                        })
+                        .build()
+                    transformer.start(editedMediaItem, outputFile.absolutePath)
+                    continuation.invokeOnCancellation { transformer.cancel() }
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "applyImageOverlaysToVideo failed for %s", sourceUri)
                 null
             }
         }
